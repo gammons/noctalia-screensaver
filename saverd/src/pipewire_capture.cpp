@@ -6,9 +6,9 @@
 #include <algorithm>
 #include <cstdio>
 #include <mutex>
-#include <vector>
 
 #include "audio.hpp"
+#include "frame_ring.hpp"
 
 namespace {
 
@@ -20,47 +20,31 @@ constexpr size_t kChannels = 2;
 struct PipeWireCapture::Impl {
   pw_thread_loop* loop = nullptr;
   pw_stream* stream = nullptr;
-  spa_hook streamListener{};
-
-  std::mutex ringMutex;
-  std::vector<float> ring = std::vector<float>(kRingFrames * kChannels, 0.f);
-  size_t writeFrame = 0; // next frame slot to write
-  size_t filled = 0;     // valid frames, <= kRingFrames
-
-  void push(const float* data, size_t frames) {
-    std::lock_guard lock(ringMutex);
-    if (frames > kRingFrames) {
-      data += (frames - kRingFrames) * kChannels;
-      frames = kRingFrames;
-    }
-    const size_t first = std::min(frames, kRingFrames - writeFrame);
-    std::copy_n(data, first * kChannels, ring.begin() + writeFrame * kChannels);
-    std::copy_n(data + first * kChannels, (frames - first) * kChannels, ring.begin());
-    writeFrame = (writeFrame + frames) % kRingFrames;
-    filled = std::min(kRingFrames, filled + frames);
-  }
-
-  void clear() {
-    std::lock_guard lock(ringMutex);
-    writeFrame = 0;
-    filled = 0;
-  }
+  FrameRing ring{kRingFrames};
 
   static void onProcess(void* userdata) {
     auto* self = static_cast<Impl*>(userdata);
     pw_buffer* b = pw_stream_dequeue_buffer(self->stream);
     if (!b)
       return;
-    const spa_data& d = b->buffer->datas[0];
-    if (d.data && d.chunk && d.chunk->size > 0) {
-      const auto* base = static_cast<const std::byte*>(d.data) + d.chunk->offset;
-      const size_t frames = d.chunk->size / (sizeof(float) * kChannels);
-      self->push(reinterpret_cast<const float*>(base), frames);
+    const spa_buffer* buf = b->buffer;
+    if (buf->n_datas > 0 && buf->datas[0].data && buf->datas[0].chunk) {
+      const spa_data& d = buf->datas[0];
+      const uint32_t offs = std::min(d.chunk->offset, d.maxsize);
+      const uint32_t size = std::min(d.chunk->size, d.maxsize - offs);
+      const size_t frames = size / (sizeof(float) * kChannels);
+      if (frames > 0)
+        self->ring.push(static_cast<const std::byte*>(d.data) + offs, frames,
+                        FrameRing::Clock::now());
     }
     pw_stream_queue_buffer(self->stream, b);
   }
 
-  static void onStateChanged(void*, pw_stream_state, pw_stream_state state, const char* error) {
+  static void onStateChanged(void* userdata, pw_stream_state, pw_stream_state state,
+                             const char* error) {
+    if (state != PW_STREAM_STATE_ERROR && state != PW_STREAM_STATE_UNCONNECTED)
+      return;
+    static_cast<Impl*>(userdata)->ring.clear();
     if (state == PW_STREAM_STATE_ERROR)
       std::fprintf(stderr, "pipewire: capture stream error: %s\n", error ? error : "unknown");
   }
@@ -92,7 +76,7 @@ PipeWireCapture::~PipeWireCapture() {
   pw_thread_loop_destroy(impl_->loop);
 }
 
-void PipeWireCapture::start() {
+bool PipeWireCapture::start() {
   Impl& im = *impl_;
   pw_thread_loop_lock(im.loop);
   if (!im.stream) {
@@ -133,7 +117,9 @@ void PipeWireCapture::start() {
       }
     }
   }
+  const bool started = im.stream != nullptr;
   pw_thread_loop_unlock(im.loop);
+  return started;
 }
 
 void PipeWireCapture::stop() {
@@ -145,16 +131,9 @@ void PipeWireCapture::stop() {
   }
   pw_thread_loop_unlock(im.loop);
   // After destroy, so no process callback can refill the ring behind us.
-  im.clear();
+  im.ring.clear();
 }
 
 size_t PipeWireCapture::latest(std::span<float> stereoOut) {
-  Impl& im = *impl_;
-  std::lock_guard lock(im.ringMutex);
-  const size_t n = std::min(im.filled, stereoOut.size() / kChannels);
-  const size_t start = (im.writeFrame + kRingFrames - n) % kRingFrames;
-  const size_t first = std::min(n, kRingFrames - start);
-  std::copy_n(im.ring.begin() + start * kChannels, first * kChannels, stereoOut.begin());
-  std::copy_n(im.ring.begin(), (n - first) * kChannels, stereoOut.begin() + first * kChannels);
-  return n;
+  return impl_->ring.latest(stereoOut, FrameRing::Clock::now());
 }

@@ -22,6 +22,7 @@ pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 set(SAVERD_SOURCES
   src/audio.cpp
   src/content.cpp
+  src/frame_ring.cpp
   src/gpu.cpp
   src/options.cpp
   src/pipewire_capture.cpp
@@ -72,6 +73,7 @@ target_link_libraries(noctalia-saverd PRIVATE saverd_core)
 set(SAVERD_TEST_SOURCES
   tests/test_audio.cpp
   tests/test_content.cpp
+  tests/test_frame_ring.cpp
   tests/test_options.cpp
   tests/test_protocol.cpp
   tests/test_render.cpp

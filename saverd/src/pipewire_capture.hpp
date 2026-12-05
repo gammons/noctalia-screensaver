@@ -18,11 +18,17 @@ public:
   PipeWireCapture& operator=(const PipeWireCapture&) = delete;
 
   // Both idempotent; call from one controlling thread.
-  void start();
+  // start() returns true if the stream exists (also when already started) and false
+  // when it could not be created or connected; callers should treat false as
+  // "PipeWire unavailable". Later asynchronous stream errors are not reported here;
+  // they just leave latest() returning 0 frames.
+  bool start();
   void stop(); // also discards buffered audio
 
   // Copies the most recent min(available, stereoOut.size() / 2) interleaved
   // stereo frames, oldest first, into the front of stereoOut. Returns the frame count.
+  // Returns 0 when no fresh audio is available: not started, stream error or
+  // disconnect, or nothing delivered for over 250 ms.
   size_t latest(std::span<float> stereoOut);
 
 private:

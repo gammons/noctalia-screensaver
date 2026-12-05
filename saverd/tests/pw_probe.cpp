@@ -1,5 +1,6 @@
 // Manual probe (not run by ctest): captures the default sink monitor for 5 s
 // and prints the RMS of the latest audio every 250 ms.
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -15,7 +16,10 @@ int main() {
     std::fprintf(stderr, "create failed: %s\n", err.c_str());
     return 1;
   }
-  capture->start();
+  if (!capture->start()) {
+    std::fprintf(stderr, "PipeWire unavailable: could not start the capture stream\n");
+    return 1;
+  }
 
   std::array<float, kAudioFrames * 2> buf{};
   for (int i = 0; i < 20; ++i) {
