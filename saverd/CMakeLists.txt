@@ -15,6 +15,7 @@ include(Catch)
 
 set(SAVERD_SOURCES
   src/audio.cpp
+  src/content.cpp
   src/options.cpp
   src/protocol.cpp
   src/stream_server.cpp
@@ -33,6 +34,7 @@ target_link_libraries(noctalia-saverd PRIVATE saverd_core)
 
 set(SAVERD_TEST_SOURCES
   tests/test_audio.cpp
+  tests/test_content.cpp
   tests/test_options.cpp
   tests/test_protocol.cpp
   tests/test_stream_server.cpp
