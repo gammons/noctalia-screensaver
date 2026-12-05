@@ -149,6 +149,7 @@ id = "preview"
 entry = "preview.luau"
 layer = "overlay"
 anchors = ["top", "bottom", "left", "right"]
+exclusive_zone = -1
 keyboard = "exclusive"
 output = "focused"
 
