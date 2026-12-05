@@ -1,0 +1,151 @@
+# Screensaver - MilkDrop and GLSL visuals on the lock screen.
+#
+# service (daemon) -> supervises noctalia-saverd, which renders the visuals and
+#                     serves them over the ui.pixelStream socket protocol
+# desktop_widget   -> canvas: shows the stream; place it first in [lockscreen_widgets]
+# layer (preview)  -> full-screen preview overlay; any click or key dismisses it
+
+id = "gammons/noctalia-screensaver"
+name = "Screensaver"
+version = "0.1.0"
+plugin_api = 50
+author = "gammons"
+license = "MIT"
+dependencies = ["noctalia-saverd", "libprojectm (optional)"]
+tags = ["lockscreen", "visualizer", "screensaver"]
+icon = "device-desktop"
+description = "MilkDrop and GLSL music visuals on the lock screen, rendered by noctalia-saverd."
+
+[[setting]]
+key = "mode"
+type = "select"
+label_key = "settings.mode.label"
+description_key = "settings.mode.description"
+default = "mixed"
+options = [
+  { value = "mixed", label_key = "settings.mode.options.mixed" },
+  { value = "milkdrop", label_key = "settings.mode.options.milkdrop" },
+  { value = "shaders", label_key = "settings.mode.options.shaders" },
+]
+
+[[setting]]
+key = "preset_dir"
+type = "folder"
+label_key = "settings.preset_dir.label"
+description_key = "settings.preset_dir.description"
+default = "~/.local/share/noctalia-screensaver/presets"
+
+[[setting]]
+key = "shader_dir"
+type = "folder"
+label_key = "settings.shader_dir.label"
+description_key = "settings.shader_dir.description"
+default = ""
+
+[[setting]]
+key = "preset_duration"
+type = "int"
+label_key = "settings.preset_duration.label"
+description_key = "settings.preset_duration.description"
+default = 60
+min = 10
+max = 3600
+
+[[setting]]
+key = "shuffle"
+type = "bool"
+label_key = "settings.shuffle.label"
+description_key = "settings.shuffle.description"
+default = true
+
+[[setting]]
+key = "render_resolution"
+type = "select"
+label_key = "settings.render_resolution.label"
+description_key = "settings.render_resolution.description"
+default = "1920x1080"
+options = [
+  { value = "1280x720", label_key = "settings.render_resolution.options.r720" },
+  { value = "1920x1080", label_key = "settings.render_resolution.options.r1080" },
+  { value = "2560x1440", label_key = "settings.render_resolution.options.r1440" },
+]
+
+[[setting]]
+key = "max_fps"
+type = "int"
+label_key = "settings.max_fps.label"
+description_key = "settings.max_fps.description"
+default = 60
+min = 15
+max = 240
+
+[[setting]]
+key = "max_brightness"
+type = "double"
+label_key = "settings.max_brightness.label"
+description_key = "settings.max_brightness.description"
+default = 0.8
+min = 0.2
+max = 1.0
+step = 0.05
+
+[[setting]]
+key = "audio"
+type = "select"
+label_key = "settings.audio.label"
+description_key = "settings.audio.description"
+default = "system"
+options = [
+  { value = "system", label_key = "settings.audio.options.system" },
+  { value = "synthetic", label_key = "settings.audio.options.synthetic" },
+  { value = "off", label_key = "settings.audio.options.off" },
+]
+
+[[setting]]
+key = "use_theme_colors"
+type = "bool"
+label_key = "settings.use_theme_colors.label"
+description_key = "settings.use_theme_colors.description"
+default = true
+
+[[setting]]
+key = "saverd_path"
+type = "file"
+label_key = "settings.saverd_path.label"
+description_key = "settings.saverd_path.description"
+default = "noctalia-saverd"
+advanced = true
+
+[[service]]
+id = "daemon"
+entry = "service.luau"
+
+[[desktop_widget]]
+id = "canvas"
+entry = "canvas.luau"
+
+  [[desktop_widget.setting]]
+  key = "width"
+  type = "int"
+  label_key = "settings.width.label"
+  description_key = "settings.width.description"
+  default = 3840
+  min = 320
+  max = 16384
+
+  [[desktop_widget.setting]]
+  key = "height"
+  type = "int"
+  label_key = "settings.height.label"
+  description_key = "settings.height.description"
+  default = 2160
+  min = 240
+  max = 16384
+
+[[layer]]
+id = "preview"
+entry = "preview.luau"
+layer = "overlay"
+anchors = ["top", "bottom", "left", "right"]
+keyboard = "exclusive"
+output = "focused"

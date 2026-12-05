@@ -1,0 +1,88 @@
+{
+  "settings": {
+    "mode": {
+      "label": "Visual mode",
+      "description": "Which kind of visuals to show: MilkDrop presets, built-in GLSL shaders, or both.",
+      "options": {
+        "mixed": "Mixed",
+        "milkdrop": "MilkDrop presets",
+        "shaders": "GLSL shaders"
+      }
+    },
+    "preset_dir": {
+      "label": "MilkDrop preset folder",
+      "description": "Folder searched recursively for .milk presets."
+    },
+    "shader_dir": {
+      "label": "Extra shader folder",
+      "description": "Optional folder with your own GLSL shaders, added to the bundled ones."
+    },
+    "preset_duration": {
+      "label": "Seconds per item",
+      "description": "How long each preset or shader is shown before moving to the next."
+    },
+    "shuffle": {
+      "label": "Shuffle",
+      "description": "Play items in random order."
+    },
+    "render_resolution": {
+      "label": "Render resolution",
+      "description": "Internal resolution; it is scaled to the screen. Lower values use less GPU.",
+      "options": {
+        "r720": "1280 x 720",
+        "r1080": "1920 x 1080",
+        "r1440": "2560 x 1440"
+      }
+    },
+    "max_fps": {
+      "label": "Maximum frame rate",
+      "description": "Upper limit for rendered frames per second."
+    },
+    "max_brightness": {
+      "label": "Maximum brightness",
+      "description": "Caps the brightness of the visuals so the lock screen stays easy on the eyes."
+    },
+    "audio": {
+      "label": "Audio source",
+      "description": "What the visuals react to. System audio falls back to a synthetic signal when silent.",
+      "options": {
+        "system": "System audio",
+        "synthetic": "Synthetic only",
+        "off": "No audio reaction"
+      }
+    },
+    "use_theme_colors": {
+      "label": "Use theme colors",
+      "description": "Tint shader visuals with the current Noctalia palette."
+    },
+    "saverd_path": {
+      "label": "noctalia-saverd path",
+      "description": "Command or full path of the renderer. Leave the default to use the one on your PATH."
+    },
+    "width": {
+      "label": "Canvas width",
+      "description": "Width of the canvas in logical pixels. Match your output width (for example 3840)."
+    },
+    "height": {
+      "label": "Canvas height",
+      "description": "Height of the canvas in logical pixels. Match your output height (for example 2160)."
+    }
+  },
+  "notify": {
+    "title": "Screensaver",
+    "missing_binary": "noctalia-saverd was not found. Install it as described in the plugin README, or set its path in the plugin settings.",
+    "no_presets": "No MilkDrop presets were found, so only shaders are shown. See the plugin README for where to get presets.",
+    "no_projectm": "libprojectm is not available, so MilkDrop presets are skipped. See the plugin README.",
+    "pipewire_unavailable": "PipeWire audio capture is unavailable, so synthetic audio is used. See the plugin README.",
+    "fatal_gpu": "The renderer could not initialise the GPU and was stopped. See the plugin README. {detail}",
+    "fatal_args": "The renderer rejected its settings and was stopped: {detail}",
+    "fatal_socket": "The renderer could not open its socket and was stopped: {detail}",
+    "crash_loop": "noctalia-saverd keeps crashing and was stopped. Check the Noctalia log, then reload the plugin.",
+    "start_failed": "Could not start noctalia-saverd. Check the Noctalia log.",
+    "idle_no_lock": "No enabled idle behavior locks the screen, so the screensaver will not appear on its own.",
+    "idle_screen_off": "Screen-off is enabled but has no locked timeout, so the screen may turn off right after locking. See the plugin README.",
+    "idle_order": "Screen-off ({screen_off} s) fires before the lock timeout ({lock} s) is reached. See the plugin README.",
+    "current_item": "Now showing: {item}",
+    "unknown_item": "No item is showing yet."
+  }
+}
