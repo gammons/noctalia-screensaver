@@ -17,19 +17,21 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(EPOXY REQUIRED IMPORTED_TARGET epoxy)
 pkg_check_modules(EGL REQUIRED IMPORTED_TARGET egl)
 pkg_check_modules(GBM REQUIRED IMPORTED_TARGET gbm)
+pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 
 set(SAVERD_SOURCES
   src/audio.cpp
   src/content.cpp
   src/gpu.cpp
   src/options.cpp
+  src/pipewire_capture.cpp
   src/post_process.cpp
   src/protocol.cpp
   src/shader_source.cpp
   src/stream_server.cpp
 )
 
-set(SAVERD_LIBS PkgConfig::EPOXY PkgConfig::EGL PkgConfig::GBM)
+set(SAVERD_LIBS PkgConfig::EPOXY PkgConfig::EGL PkgConfig::GBM PkgConfig::PIPEWIRE)
 
 # Optional MilkDrop support. Disable with -DSAVERD_WITH_PROJECTM=OFF or
 # -DCMAKE_DISABLE_FIND_PACKAGE_projectM4=ON.
@@ -87,8 +89,17 @@ target_compile_definitions(saverd_tests PRIVATE
   SAVERD_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 catch_discover_tests(saverd_tests)
 
+# Manual probes (not registered with ctest).
+option(SAVERD_BUILD_PROBES "Build manual probe executables such as pw_probe" ON)
+set(SAVERD_TARGETS saverd_core noctalia-saverd saverd_tests)
+if(SAVERD_BUILD_PROBES)
+  add_executable(pw_probe tests/pw_probe.cpp)
+  target_link_libraries(pw_probe PRIVATE saverd_core)
+  list(APPEND SAVERD_TARGETS pw_probe)
+endif()
+
 # Warnings apply to our own targets only, never to FetchContent'd ones.
-foreach(tgt saverd_core noctalia-saverd saverd_tests)
+foreach(tgt ${SAVERD_TARGETS})
   target_compile_options(${tgt} PRIVATE -Wall -Wextra -Werror)
 endforeach()
 
