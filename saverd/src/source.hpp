@@ -5,6 +5,13 @@
 #include "audio.hpp"
 #include "content.hpp"
 
+// True when saverd was built with libprojectM (MilkDrop presets).
+#ifdef SAVERD_WITH_PROJECTM
+constexpr bool kHaveProjectM = true;
+#else
+constexpr bool kHaveProjectM = false;
+#endif
+
 // Something that draws a visual into a framebuffer (GL state is the caller's).
 class Source {
 public:

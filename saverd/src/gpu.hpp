@@ -4,8 +4,8 @@
 #include <memory>
 #include <string>
 
-// Headless OpenGL 3.3 core context (no window, no surface) with an offscreen
-// scene target that sources render into and an output target for post-process.
+// Headless OpenGL 3.3 core context (no window; current on a w×h pbuffer, which
+// is its default framebuffer) with an offscreen scene target that sources render into and an output target for post-process.
 // The context is made current on the creating thread.
 class GpuContext {
 public:
@@ -33,6 +33,7 @@ private:
 
   void* display_ = nullptr; // EGLDisplay
   void* context_ = nullptr; // EGLContext
+  void* surface_ = nullptr; // EGLSurface (pbuffer, the context's default framebuffer)
   int gbmFd_ = -1;
   void* gbmDevice_ = nullptr;
   int w_ = 0, h_ = 0;

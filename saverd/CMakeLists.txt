@@ -31,12 +31,38 @@ set(SAVERD_SOURCES
 
 set(SAVERD_LIBS PkgConfig::EPOXY PkgConfig::EGL PkgConfig::GBM)
 
+# Optional MilkDrop support. Disable with -DSAVERD_WITH_PROJECTM=OFF or
+# -DCMAKE_DISABLE_FIND_PACKAGE_projectM4=ON.
+option(SAVERD_WITH_PROJECTM "Build the libprojectM (MilkDrop) source when the library is found" ON)
+set(SAVERD_PROJECTM_TARGET "")
+if(SAVERD_WITH_PROJECTM AND NOT CMAKE_DISABLE_FIND_PACKAGE_projectM4)
+  find_package(projectM4 CONFIG QUIET)
+  if(projectM4_FOUND AND TARGET libprojectM::projectM)
+    set(SAVERD_PROJECTM_TARGET libprojectM::projectM)
+    message(STATUS "projectM: found ${projectM4_VERSION} (CMake config) - MilkDrop source enabled")
+  else()
+    pkg_check_modules(PROJECTM IMPORTED_TARGET projectM-4)
+    if(PROJECTM_FOUND)
+      set(SAVERD_PROJECTM_TARGET PkgConfig::PROJECTM)
+      message(STATUS "projectM: found ${PROJECTM_VERSION} (pkg-config) - MilkDrop source enabled")
+    endif()
+  endif()
+endif()
+if(NOT SAVERD_PROJECTM_TARGET)
+  message(STATUS "projectM: not used (disabled or libprojectM 4 not found) - MilkDrop source disabled")
+endif()
+
 add_library(saverd_core STATIC ${SAVERD_SOURCES})
 target_include_directories(saverd_core PUBLIC src)
 target_include_directories(saverd_core SYSTEM PUBLIC ${stb_SOURCE_DIR})
 target_compile_definitions(saverd_core PUBLIC
   SAVERD_SHADER_DIR="${CMAKE_INSTALL_FULL_DATADIR}/noctalia-saverd/shaders")
 target_link_libraries(saverd_core PUBLIC ${SAVERD_LIBS})
+if(SAVERD_PROJECTM_TARGET)
+  target_sources(saverd_core PRIVATE src/projectm_source.cpp)
+  target_link_libraries(saverd_core PUBLIC ${SAVERD_PROJECTM_TARGET})
+  target_compile_definitions(saverd_core PUBLIC SAVERD_WITH_PROJECTM=1)
+endif()
 
 add_executable(noctalia-saverd src/main.cpp)
 target_link_libraries(noctalia-saverd PRIVATE saverd_core)
@@ -50,10 +76,15 @@ set(SAVERD_TEST_SOURCES
   tests/test_stream_server.cpp
 )
 
+if(SAVERD_PROJECTM_TARGET)
+  list(APPEND SAVERD_TEST_SOURCES tests/test_projectm.cpp)
+endif()
+
 add_executable(saverd_tests ${SAVERD_TEST_SOURCES})
 target_link_libraries(saverd_tests PRIVATE saverd_core Catch2::Catch2WithMain)
 target_compile_definitions(saverd_tests PRIVATE
-  SAVERD_SOURCE_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+  SAVERD_SOURCE_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders"
+  SAVERD_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 catch_discover_tests(saverd_tests)
 
 # Warnings apply to our own targets only, never to FetchContent'd ones.

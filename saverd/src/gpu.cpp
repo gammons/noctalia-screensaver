@@ -184,17 +184,25 @@ std::unique_ptr<GpuContext> GpuContext::create(int w, int h, std::string& err) {
     return nullptr;
   }
 
-  const EGLint cfgAttribs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_SURFACE_TYPE, 0, EGL_NONE};
+  // A pbuffer gives the context a default framebuffer (FB 0). libprojectM 4.1
+  // always renders its final pass there, so sources that need it blit from it.
+  const EGLint cfgAttribs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+                               EGL_RED_SIZE,        8,              EGL_GREEN_SIZE,   8,
+                               EGL_BLUE_SIZE,       8,              EGL_ALPHA_SIZE,   8,
+                               EGL_NONE};
   EGLConfig cfg = nullptr;
   EGLint nCfg = 0;
   if (!eglChooseConfig(dpy, cfgAttribs, &cfg, 1, &nCfg) || nCfg < 1) {
-    // Some drivers refuse EGL_SURFACE_TYPE 0; a surfaceless context may use any config.
-    const EGLint relaxed[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_NONE};
-    if (!eglChooseConfig(dpy, relaxed, &cfg, 1, &nCfg) || nCfg < 1) {
-      err = "no usable EGL config: " + eglErrorName();
-      return nullptr;
-    }
+    err = "no EGL config with RGBA8 + pbuffer support: " + eglErrorName();
+    return nullptr;
   }
+  const EGLint pbAttribs[] = {EGL_WIDTH, w, EGL_HEIGHT, h, EGL_NONE};
+  EGLSurface pbuffer = eglCreatePbufferSurface(dpy, cfg, pbAttribs);
+  if (pbuffer == EGL_NO_SURFACE) {
+    err = "cannot create " + std::to_string(w) + "x" + std::to_string(h) + " pbuffer surface: " + eglErrorName();
+    return nullptr;
+  }
+  g->surface_ = pbuffer;
 
   const EGLint ctxAttribs[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 3,
                                EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE};
@@ -204,8 +212,8 @@ std::unique_ptr<GpuContext> GpuContext::create(int w, int h, std::string& err) {
     return nullptr;
   }
   g->context_ = ctx;
-  if (!eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx)) {
-    err = "eglMakeCurrent (surfaceless) failed: " + eglErrorName();
+  if (!eglMakeCurrent(dpy, pbuffer, pbuffer, ctx)) {
+    err = "eglMakeCurrent (pbuffer) failed: " + eglErrorName();
     return nullptr;
   }
 
@@ -219,7 +227,8 @@ GpuContext::~GpuContext() {
   if (display_) {
     auto dpy = static_cast<EGLDisplay>(display_);
     if (context_) {
-      eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, static_cast<EGLContext>(context_));
+      eglMakeCurrent(dpy, static_cast<EGLSurface>(surface_), static_cast<EGLSurface>(surface_),
+                     static_cast<EGLContext>(context_));
       if (outFbo_) glDeleteFramebuffers(1, &outFbo_);
       if (outTex_) glDeleteTextures(1, &outTex_);
       if (sceneFbo_) glDeleteFramebuffers(1, &sceneFbo_);
@@ -227,6 +236,7 @@ GpuContext::~GpuContext() {
       eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
       eglDestroyContext(dpy, static_cast<EGLContext>(context_));
     }
+    if (surface_) eglDestroySurface(dpy, static_cast<EGLSurface>(surface_));
     eglTerminate(dpy);
   }
   if (gbmDevice_) gbm_device_destroy(static_cast<gbm_device*>(gbmDevice_));
