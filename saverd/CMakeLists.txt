@@ -28,7 +28,9 @@ set(SAVERD_SOURCES
   src/pipewire_capture.cpp
   src/post_process.cpp
   src/protocol.cpp
+  src/saver.cpp
   src/shader_source.cpp
+  src/status.cpp
   src/stream_server.cpp
 )
 
@@ -77,6 +79,7 @@ set(SAVERD_TEST_SOURCES
   tests/test_options.cpp
   tests/test_protocol.cpp
   tests/test_render.cpp
+  tests/test_saver.cpp
   tests/test_stream_server.cpp
 )
 
@@ -90,6 +93,16 @@ target_compile_definitions(saverd_tests PRIVATE
   SAVERD_SOURCE_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders"
   SAVERD_TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 catch_discover_tests(saverd_tests)
+
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME integration_stream
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/stream_client.py
+            $<TARGET_FILE:noctalia-saverd> ${CMAKE_CURRENT_SOURCE_DIR}/shaders/plasma.glsl)
+  set_tests_properties(integration_stream PROPERTIES TIMEOUT 40)
+else()
+  message(STATUS "Python3 not found - integration_stream test disabled")
+endif()
 
 # Manual probes (not registered with ctest).
 option(SAVERD_BUILD_PROBES "Build manual probe executables such as pw_probe" ON)

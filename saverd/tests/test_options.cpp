@@ -141,6 +141,8 @@ TEST_CASE("parseArgs rejects") {
   SECTION("unknown flag") { rejects({"--socket", "s", "--nope"}); }
   SECTION("missing value at end") { rejects({"--socket", "s", "--duration"}); }
   SECTION("no socket and no dump-frames") { rejects({}); }
+  SECTION("dump-frames without out") { rejects({"--dump-frames", "3"}); }
+  SECTION("dump-frames with socket but without out") { rejects({"--socket", "s", "--dump-frames", "3"}); }
 }
 
 TEST_CASE("parseArgs expands home") {

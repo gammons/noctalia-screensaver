@@ -133,6 +133,7 @@ ParseResult parseArgs(std::span<const std::string_view> args) {
     }
   }
 
+  if (o.dumpFrames > 0 && o.dumpDir.empty()) return fail("--dump-frames requires --out DIR");
   if (!haveSocket && o.dumpFrames <= 0) return fail("--socket is required (unless --dump-frames is used)");
   return ParseResult{std::move(o), {}};
 }
