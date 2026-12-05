@@ -14,6 +14,7 @@ list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(Catch)
 
 set(SAVERD_SOURCES
+  src/audio.cpp
   src/options.cpp
   src/protocol.cpp
   src/stream_server.cpp
@@ -31,6 +32,7 @@ add_executable(noctalia-saverd src/main.cpp)
 target_link_libraries(noctalia-saverd PRIVATE saverd_core)
 
 set(SAVERD_TEST_SOURCES
+  tests/test_audio.cpp
   tests/test_options.cpp
   tests/test_protocol.cpp
   tests/test_stream_server.cpp
