@@ -2,6 +2,8 @@
 
 ## What it does
 
+![MilkDrop preset "flexi - color strike aaa" playing](screenshots/color-strike.webp)
+
 Plays MilkDrop presets (via [projectM](https://github.com/projectM-visualizer/projectm))
 and GLSL shaders on Noctalia's lock screen, behind the login box. Walk away, the session
 locks with visuals playing; press a key and the login box appears on top of them.
