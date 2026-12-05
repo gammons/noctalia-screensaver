@@ -28,7 +28,8 @@ public:
 
   // Loads the first item (time origin 0). Called by renderFrame() if needed.
   void start();
-  // Starts the transition to the next item at the next frame.
+  // Starts the transition to the next item at the next frame; a request made
+  // during a fade is kept (one at most) and acted on when the fade is over.
   void next();
   // tSeconds: monotonic seconds since the saver started. Returns top-down RGBA,
   // width*height*4 bytes, valid until the next call.

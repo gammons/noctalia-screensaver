@@ -20,8 +20,12 @@ public:
   ProjectMSource(const ProjectMSource&) = delete;
   ProjectMSource& operator=(const ProjectMSource&) = delete;
 
-  // On failure err holds projectM's message and the previous preset stays on screen.
+  // Hard cut: the preset replaces the previous one (or projectM's idle preset)
+  // at once. On failure err holds projectM's message and the previous preset
+  // stays on screen.
   bool load(const Item& item, std::string& err) override;
+  // Same, but projectM blends from the previous preset over its soft-cut duration.
+  bool loadSmooth(const Item& item, std::string& err) override;
   void render(double tSeconds, const AudioFrame& audio, unsigned fbo, int w, int h) override;
 
   // True when switching from `previous` is a projectM soft cut, so the caller
@@ -30,6 +34,7 @@ public:
 
 private:
   bool ensureInstance(std::string& err);
+  bool loadPreset(const Item& item, bool smooth, std::string& err);
 
   int w_, h_;
   bool hasDefaultFramebuffer_;

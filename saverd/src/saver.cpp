@@ -101,12 +101,12 @@ void Saver::start() {
   loadCurrent(0.0, false);
 }
 
-void Saver::next() {
-  if (phase_ == Phase::Playing) nextRequested_ = true;
-}
+// One pending request at most; during a fade it waits until the phase is Playing again.
+void Saver::next() { nextRequested_ = true; }
 
 // Picks the next item. MilkDrop -> MilkDrop is loaded right away (projectM blends
-// the two); anything else fades the current item out first and loads at its end.
+// the two); anything else fades the current item out first and loads at its end,
+// as a hard cut (loadCurrent), so projectM never blends from a stale preset.
 void Saver::beginTransition(double transitionT) {
   rotation_.advance();
   for (;;) {
@@ -119,7 +119,7 @@ void Saver::beginTransition(double transitionT) {
       return;
     }
     std::string err;
-    if (projectM_->load(pending, err)) {
+    if (projectM_->loadSmooth(pending, err)) {
       current_ = pending;
       itemStart_ = transitionT;
       phase_ = Phase::Playing;

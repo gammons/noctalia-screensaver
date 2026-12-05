@@ -37,7 +37,11 @@ bool ProjectMSource::ensureInstance(std::string& err) {
   return true;
 }
 
-bool ProjectMSource::load(const Item& item, std::string& err) {
+bool ProjectMSource::load(const Item& item, std::string& err) { return loadPreset(item, false, err); }
+
+bool ProjectMSource::loadSmooth(const Item& item, std::string& err) { return loadPreset(item, true, err); }
+
+bool ProjectMSource::loadPreset(const Item& item, bool smooth, std::string& err) {
   if (!hasDefaultFramebuffer_) {
     err = "projectM requires a pbuffer-capable EGL config; MilkDrop unavailable on this GPU/driver";
     return false;
@@ -55,7 +59,7 @@ bool ProjectMSource::load(const Item& item, std::string& err) {
   projectm_set_texture_search_paths(pm_, searchPaths, 1);
 
   failure_.clear();
-  projectm_load_preset_file(pm_, item.path.c_str(), true);
+  projectm_load_preset_file(pm_, item.path.c_str(), smooth);
   if (!failure_.empty()) {
     err = "projectM failed to load preset: " + item.path.string() + " (" + failure_ + ")";
     failure_.clear();

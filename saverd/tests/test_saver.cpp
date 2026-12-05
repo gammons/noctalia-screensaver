@@ -209,3 +209,110 @@ TEST_CASE("saver renders black and warns once when every item fails", "[saver]")
   CHECK(std::count(status.lines.begin(), status.lines.end(), "warn item-failed all") == 1);
   CHECK(std::count(status.lines.begin(), status.lines.end(), "warn item-failed broken") == 1);
 }
+
+TEST_CASE("saver remembers a next() requested during a fade", "[saver]") {
+  std::string err;
+  auto gpu = GpuContext::create(kW, kH, err);
+  REQUIRE_GPU(gpu, err);
+
+  StatusCapture status;
+  Options o = testOptions({});
+  Rotation rotation({shaderItem(bundled("aurora.glsl")), shaderItem(bundled("flow-field.glsl")),
+                     shaderItem(bundled("plasma.glsl"))},
+                    false, 1);
+  const AudioFrame audio;
+  Saver saver(o, *gpu, rotation, makeShaders(o), nullptr);
+
+  saver.renderFrame(0.0, audio);
+  REQUIRE(saver.currentItem() != nullptr);
+  CHECK(saver.currentItem()->name() == "aurora");
+
+  saver.next();
+  saver.renderFrame(0.1, audio); // fading out
+  saver.next();                  // arrives mid-fade: must be kept, not dropped
+  saver.next();                  // one pending request at most
+  saver.renderFrame(0.5, audio);
+  CHECK(saver.currentItem()->name() == "aurora");
+  saver.renderFrame(0.9, audio); // flow-field loaded, fading in
+  CHECK(saver.currentItem()->name() == "flow-field");
+  saver.renderFrame(1.5, audio);
+  CHECK(saver.currentItem()->name() == "flow-field");
+  saver.renderFrame(1.8, audio); // fade-in over: playing, so the pending request starts the next fade
+  saver.renderFrame(2.0, audio);
+  CHECK(saver.currentItem()->name() == "flow-field");
+  saver.renderFrame(3.0, audio);
+  CHECK(saver.currentItem()->name() == "plasma");
+
+  // The request was consumed once: nothing further happens before the duration is up.
+  saver.renderFrame(4.0, audio);
+  saver.renderFrame(5.0, audio);
+  CHECK(saver.currentItem()->name() == "plasma");
+}
+
+namespace {
+
+// Records how the Saver loads items; draws nothing.
+class RecordingSource : public Source {
+public:
+  std::vector<std::string> calls;
+  bool load(const Item& item, std::string&) override {
+    calls.push_back("load " + item.name());
+    return true;
+  }
+  bool loadSmooth(const Item& item, std::string&) override {
+    calls.push_back("smooth " + item.name());
+    return true;
+  }
+  void render(double, const AudioFrame&, unsigned, int, int) override {}
+};
+
+} // namespace
+
+TEST_CASE("saver soft-cuts only MilkDrop to MilkDrop", "[saver]") {
+  std::string err;
+  auto gpu = GpuContext::create(kW, kH, err);
+  REQUIRE_GPU(gpu, err);
+
+  StatusCapture status;
+  Options o = testOptions({});
+  Rotation rotation({Item{Item::Kind::Milkdrop, "/x/m1.milk"}, Item{Item::Kind::Milkdrop, "/x/m2.milk"},
+                     shaderItem(bundled("aurora.glsl")), shaderItem(bundled("plasma.glsl"))},
+                    false, 7);
+  auto fake = std::make_unique<RecordingSource>();
+  RecordingSource* rec = fake.get();
+  const AudioFrame audio;
+  Saver saver(o, *gpu, rotation, makeShaders(o), std::move(fake));
+
+  // Item kinds in play order, recovered from the status lines.
+  auto played = [&] {
+    std::vector<std::string> kinds;
+    for (const auto& l : status.lines)
+      if (l.rfind("item milkdrop ", 0) == 0) kinds.push_back("milkdrop");
+      else if (l.rfind("item shader ", 0) == 0) kinds.push_back("shader");
+    return kinds;
+  };
+
+  double t = 0;
+  saver.renderFrame(t, audio);
+  for (int i = 0; i < 24; ++i) {
+    saver.next();
+    for (int k = 0; k < 8; ++k) saver.renderFrame(t += 0.25, audio); // fade out, load, fade in
+  }
+
+  const auto kinds = played();
+  REQUIRE(kinds.size() > 10);
+  REQUIRE(rec->calls.size() == size_t(std::count(kinds.begin(), kinds.end(), "milkdrop")));
+  int smooth = 0, hardAfterShader = 0;
+  size_t milkIndex = 0;
+  for (size_t i = 0; i < kinds.size(); ++i) {
+    if (kinds[i] != "milkdrop") continue;
+    const bool isSmooth = rec->calls[milkIndex].rfind("smooth ", 0) == 0;
+    ++milkIndex;
+    const bool prevMilk = i > 0 && kinds[i - 1] == "milkdrop";
+    CHECK(isSmooth == prevMilk);
+    if (isSmooth) ++smooth;
+    else if (i > 0) ++hardAfterShader;
+  }
+  CHECK(smooth > 0);
+  CHECK(hardAfterShader > 0);
+}

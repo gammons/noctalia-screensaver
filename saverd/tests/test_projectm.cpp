@@ -155,6 +155,63 @@ TEST_CASE("projectM failed load keeps the previous preset", "[projectm]") {
   CHECK(lumaStdDev(px) > 0.01);
 }
 
+// load() is a hard cut: the Saver fades through black around it, so projectM
+// must not blend from whatever preset it held before (or its idle preset).
+// projectM's own blend timing is wall-clock and varies run to run (loadSmooth()
+// sometimes shows the old preset for the first frame, sometimes already the new
+// one), so only the hard path is asserted, on the mean blue channel: the
+// solid_blue fixture is ~175, the waveform fixture and the idle preset are ~4.
+TEST_CASE("projectM hard load does not blend from the previous preset", "[projectm]") {
+  Rig rig;
+  REQUIRE_GPU(rig);
+  const fs::path blue = fs::path(SAVERD_TEST_FIXTURE_DIR) / "presets" / "solid_blue.milk";
+  std::string err;
+
+  auto meanBlue = [](const std::vector<uint8_t>& px) {
+    double sum = 0;
+    const size_t n = px.size() / 4;
+    for (size_t i = 0; i < n; ++i) sum += px[i * 4 + 2];
+    return sum / double(n);
+  };
+
+  // First MilkDrop item: projectM holds only its idle preset.
+  std::vector<uint8_t> reference;
+  {
+    ProjectMSource fresh(kW, kH, rig.gpu->hasDefaultFramebuffer());
+    REQUIRE(fresh.load(milk(blue), err));
+    reference = rig.frame(fresh, 0.0, syntheticAudio(0));
+  }
+  INFO("reference blue=" << meanBlue(reference));
+  CHECK(meanBlue(reference) > 120);
+
+  // A -> B: after A has been on screen for a while.
+  ProjectMSource src(kW, kH, rig.gpu->hasDefaultFramebuffer());
+  REQUIRE(src.load(milk(fixture()), err));
+  std::vector<uint8_t> a;
+  for (int i = 0; i < 30; ++i) {
+    a = rig.frame(src, i / 30.0, syntheticAudio(i * 0.01));
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  REQUIRE(meanBlue(a) < 60); // A really looks different from B
+  REQUIRE(src.load(milk(blue), err));
+  const auto b = rig.frame(src, 0.0, syntheticAudio(0));
+  INFO("hard-loaded blue=" << meanBlue(b) << " diff=" << meanAbsDiff(b, reference));
+  CHECK(meanBlue(b) > 0.7 * meanBlue(reference));
+  CHECK(meanAbsDiff(b, reference) < 0.2);
+}
+
+TEST_CASE("projectM loadSmooth loads and renders", "[projectm]") {
+  Rig rig;
+  REQUIRE_GPU(rig);
+  ProjectMSource src(kW, kH, rig.gpu->hasDefaultFramebuffer());
+  std::string err;
+  REQUIRE(src.load(milk(fixture()), err));
+  REQUIRE(src.loadSmooth(milk(fs::path(SAVERD_TEST_FIXTURE_DIR) / "presets" / "solid_blue.milk"), err));
+  CHECK_FALSE(src.loadSmooth(milk("/nonexistent/dir/nothing.milk"), err));
+  CHECK(err.find("not found") != std::string::npos);
+  CHECK(rig.frame(src, 0.0, syntheticAudio(0)).size() == size_t(kW) * kH * 4);
+}
+
 TEST_CASE("projectM soft cut only from MilkDrop items", "[projectm]") {
   ProjectMSource src(kW, kH, true);
   CHECK(src.softCutFrom(milk("a.milk")));
