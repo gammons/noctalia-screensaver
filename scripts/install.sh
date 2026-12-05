@@ -4,7 +4,7 @@ set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 prefix="$HOME/.local"
-plugin_link="${XDG_DATA_HOME:-$HOME/.local/share}/noctalia/plugins/noctalia-screensaver"
+plugin_link="$HOME/.local/share/noctalia/plugins/noctalia-screensaver"
 
 # The bundled shader directory is baked in at configure time from the install
 # prefix, so configure with the same prefix we install to.

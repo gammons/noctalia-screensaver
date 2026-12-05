@@ -4,7 +4,7 @@
 set -euo pipefail
 
 url="https://github.com/projectM-visualizer/presets-cream-of-the-crop"
-dest="${1:-${XDG_DATA_HOME:-$HOME/.local/share}/noctalia-screensaver/presets}"
+dest="${1:-$HOME/.local/share/noctalia-screensaver/presets}"
 
 if [ -d "$dest/.git" ]; then
   git -C "$dest" pull --ff-only
