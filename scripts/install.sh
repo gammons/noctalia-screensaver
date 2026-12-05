@@ -21,14 +21,21 @@ if [ -e "$plugin_link" ] && [ ! -L "$plugin_link" ]; then
 fi
 
 mkdir -p "$(dirname "$plugin_link")"
-ln -sfn "$repo/plugin" "$plugin_link"
+ln -sfn "$repo/noctalia-screensaver" "$plugin_link"
+
+# The binary is replaced on disk, but a running renderer keeps the old one;
+# the plugin's service relaunches it.
+if pgrep -x noctalia-saverd >/dev/null; then
+  pkill -x noctalia-saverd || true
+  echo "Restarted the running noctalia-saverd; the plugin service relaunches it."
+fi
 
 echo
 echo "Installed noctalia-saverd to $prefix/bin and linked the plugin:"
-echo "  $plugin_link -> $repo/plugin"
+echo "  $plugin_link -> $repo/noctalia-screensaver"
 echo
 echo "Enable the plugin with:"
 echo "  noctalia msg plugins enable gammons/noctalia-screensaver"
 echo
 echo "Then fetch MilkDrop presets with scripts/fetch-presets.sh and set up the lock"
-echo "screen widget as described in plugin/README.md."
+echo "screen widget as described in noctalia-screensaver/README.md."

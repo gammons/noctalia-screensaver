@@ -35,14 +35,14 @@ request (for example while the screen is off) and restarts with the next one.
 ## Install
 
 ```sh
-git clone <this repo> noctalia-screensaver && cd noctalia-screensaver
+git clone https://github.com/gammons/noctalia-screensaver.git && cd noctalia-screensaver
 scripts/install.sh
 noctalia msg plugins enable gammons/noctalia-screensaver
 ```
 
 `scripts/install.sh` configures a Release build with `CMAKE_INSTALL_PREFIX=$HOME/.local`,
 installs `noctalia-saverd` to `~/.local/bin` and the bundled shaders to
-`~/.local/share/noctalia-saverd/shaders`, and symlinks `plugin/` to
+`~/.local/share/noctalia-saverd/shaders`, and symlinks `noctalia-screensaver/` to
 `~/.local/share/noctalia/plugins/noctalia-screensaver`. It replaces an existing symlink at
 that path but refuses to overwrite a real directory.
 
@@ -59,8 +59,9 @@ cmake --build build && cmake --install build
 setting must keep the binary name `noctalia-saverd`: the plugin tells instances apart by
 that process name.
 
-After updating the plugin or the binary, restart Noctalia (or `pkill noctalia-saverd`; the
-service restarts it).
+`scripts/install.sh` restarts a running `noctalia-saverd` so a new binary takes effect (the
+service relaunches it). Noctalia hot-reloads edited `.luau` files; manifest changes are
+picked up on the next config reload.
 
 ## MilkDrop presets
 
@@ -287,8 +288,9 @@ noctalia-saverd --only my.glsl --size 1280x720 --dump-frames 30 --out /tmp/frame
 
 ## Troubleshooting
 
-Logs: the plugin relays every status line the renderer prints (`warn`, `fatal`, and any other
-output) to the Noctalia log. If Noctalia runs as a systemd user service, use
+Logs: the plugin relays the renderer's `warn` and `fatal` status lines, `ready`, and any
+output it cannot parse to the Noctalia log. Per-item `item` status lines (the current
+preset or shader) are not logged. If Noctalia runs as a systemd user service, use
 `journalctl --user -u noctalia -f`; otherwise look wherever your session starts Noctalia logs
 to. Lines start with `saverd:`. Some warnings also raise a notification, as noted below.
 
