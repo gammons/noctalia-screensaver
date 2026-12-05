@@ -1,7 +1,7 @@
 # Noctalia Screensaver — Design
 
 Date: 2026-12-06
-Status: Draft, pending user review
+Status: Approved
 
 ## Goal
 
@@ -93,7 +93,7 @@ noctalia-screensaver/
 └── docs/
 ```
 
-Plugin id: `grant/noctalia-screensaver` (directory `noctalia-screensaver`),
+Plugin id: `gammons/noctalia-screensaver` (directory `noctalia-screensaver`),
 `plugin_api = 50` (needs pixelStream 40, `fit` 50, `[[layer]]` 36,
 `getColor` 31, `require` 22, service lifecycle 17).
 
@@ -196,7 +196,7 @@ locked_timeout = 900   # how long the saver plays on the lock screen
 enabled = true
 
 [lockscreen_widgets.widget.screensaver]
-type = "grant/noctalia-screensaver:canvas"
+type = "gammons/noctalia-screensaver:canvas"
 output = "DP-2"
 cx = 1920.0
 cy = 1080.0
