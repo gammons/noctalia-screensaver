@@ -15,6 +15,8 @@ include(Catch)
 
 set(SAVERD_SOURCES
   src/options.cpp
+  src/protocol.cpp
+  src/stream_server.cpp
 )
 
 set(SAVERD_LIBS)
@@ -30,6 +32,8 @@ target_link_libraries(noctalia-saverd PRIVATE saverd_core)
 
 set(SAVERD_TEST_SOURCES
   tests/test_options.cpp
+  tests/test_protocol.cpp
+  tests/test_stream_server.cpp
 )
 
 add_executable(saverd_tests ${SAVERD_TEST_SOURCES})
