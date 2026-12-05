@@ -52,7 +52,8 @@ If you install the plugin from a Noctalia plugin source instead
 (`noctalia msg plugins source add gammons git https://github.com/gammons/noctalia-screensaver`),
 run `scripts/install.sh --renderer-only`: it builds and installs only `noctalia-saverd` and
 skips the symlink, which would otherwise shadow the source's copy (Noctalia's local data dir
-outranks every source).
+outranks every source). If you already ran the plain script, remove that link first:
+`rm ~/.local/share/noctalia/plugins/noctalia-screensaver`.
 
 The bundled shader directory is baked into the binary at configure time from the install
 prefix. If you build by hand, configure with the prefix you install to, or the renderer

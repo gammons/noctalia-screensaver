@@ -65,6 +65,8 @@ The renderer is not part of the plugin, so you still need to build and install i
 Noctalia's `PATH`). Use that flag rather than plain `scripts/install.sh`: the plain script
 links the plugin into `~/.local/share/noctalia/plugins`, and Noctalia's local data dir
 outranks every source, so the link would shadow the source copy and updates would never apply.
+If you already ran the plain script, remove the link first:
+`rm ~/.local/share/noctalia/plugins/noctalia-screensaver`.
 
 ```sh
 git clone https://github.com/gammons/noctalia-screensaver.git && cd noctalia-screensaver
