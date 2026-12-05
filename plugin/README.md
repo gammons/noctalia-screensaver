@@ -1,0 +1,284 @@
+# Noctalia Screensaver
+
+## What it does
+
+Plays MilkDrop presets (via [projectM](https://github.com/projectM-visualizer/projectm))
+and GLSL shaders on Noctalia's lock screen, behind the login box. Walk away, the session
+locks with visuals playing; press a key and the login box appears on top of them.
+Visuals react to system audio and keep moving on a synthetic signal when nothing is
+playing.
+
+How it works: Noctalia's idle logic locks the session. The lock screen instantiates a
+canvas widget from this plugin, which connects to the Unix socket of `noctalia-saverd`, a
+small renderer that the plugin's service supervises. The renderer produces a frame only
+when Noctalia asks for one. When the screen turns off Noctalia stops requesting frames, so
+the renderer goes idle. When you unlock, the widget disappears, the connection closes and
+the renderer idles again. If the renderer is missing or crashes, you get the plain lock
+screen.
+
+The renderer never captures the screen. PipeWire capture (system audio) runs only while a
+client is connected.
+
+## Requirements
+
+- Noctalia ≥ 5.5 (plugin API 50)
+- A GPU with Mesa EGL and OpenGL 3.3 (tested on AMD)
+- PipeWire (without it the visuals use a synthetic audio signal)
+- Optional: libprojectM 4 for MilkDrop presets. On Arch: `pacman -S libprojectm` (4.1.x
+  in `extra`; the `projectm` package is the old 3.x app and does not work). Without
+  libprojectM, `noctalia-saverd` builds shaders-only.
+- To build: CMake ≥ 3.24, Ninja, a C++20 compiler, and the development packages for
+  EGL/GBM/epoxy/PipeWire (and projectM, if wanted), and `git` with network access: the
+  first configure fetches Catch2 and stb. CMake tells you what is missing.
+
+## Install
+
+```sh
+git clone <this repo> noctalia-screensaver && cd noctalia-screensaver
+scripts/install.sh
+noctalia msg plugins enable gammons/noctalia-screensaver
+```
+
+`scripts/install.sh` configures a Release build with `CMAKE_INSTALL_PREFIX=$HOME/.local`,
+installs `noctalia-saverd` to `~/.local/bin` and the bundled shaders to
+`~/.local/share/noctalia-saverd/shaders`, and symlinks `plugin/` to
+`~/.local/share/noctalia/plugins/noctalia-screensaver`. It replaces an existing symlink at
+that path but refuses to overwrite a real directory.
+
+The bundled shader directory is baked into the binary at configure time from the install
+prefix. If you build by hand, configure with the prefix you install to, or the renderer
+looks in the wrong place and shows black (`warn item-failed` for every shader):
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/.local"
+cmake --build build && cmake --install build
+```
+
+`~/.local/bin` is found even when it is not on Noctalia's `PATH`. A custom `saverd_path`
+setting must keep the binary name `noctalia-saverd`: the plugin tells instances apart by
+that process name.
+
+After updating the plugin or the binary, restart Noctalia (or `pkill noctalia-saverd`; the
+service restarts it).
+
+## MilkDrop presets
+
+MilkDrop presets are **not bundled**. They are user-supplied, and the look of the screensaver
+depends on what you install. The recommended pack is
+[Cream of the Crop](https://github.com/projectM-visualizer/presets-cream-of-the-crop)
+(about 10,000 curated presets):
+
+```sh
+scripts/fetch-presets.sh            # into ~/.local/share/noctalia-screensaver/presets
+scripts/fetch-presets.sh ~/presets  # or anywhere else
+```
+
+The script shallow-clones the pack, or runs `git pull --ff-only` if it is already there, and
+prints the number of `.milk` files. Any folder of `.milk` files works: point the
+`preset_dir` setting at it (it is searched recursively).
+
+Without presets, or without libprojectM, MilkDrop is skipped, the bundled shaders play
+instead (even with `mode = milkdrop`), and you get one notification explaining why.
+
+## Lock screen setup
+
+Noctalia's lock screen shows widgets from `[lockscreen_widgets]`. Add the canvas widget
+(for example in `~/.config/noctalia/screensaver.toml`) with one widget table per monitor:
+
+```toml
+[lockscreen_widgets.widget.screensaver]
+type = "gammons/noctalia-screensaver:canvas"
+output = "DP-2"          # your connector
+cx = 1920.0              # half the output's logical width
+cy = 1080.0              # half the output's logical height
+box_width = 3840.0       # output logical width
+box_height = 2160.0      # output logical height
+
+[lockscreen_widgets.widget.screensaver.settings]
+background = false       # Noctalia draws a rounded card + padding behind widgets by default;
+background_padding = 0.0 # without these three lines you get a ~30-40px border
+background_radius = 0.0
+```
+
+Use the output's **logical** size (after scaling). The canvas also has its own `width` and
+`height` widget settings that default to 3840 and 2160. Set them to the output's logical
+size for other monitors; they appear in the widget's settings in the lock screen widget
+editor, or in the `.settings` table above (`width = 2560`, `height = 1440`).
+
+For a second monitor, add a second table (for example
+`[lockscreen_widgets.widget.screensaver-dp3]`) with its own `output`, `cx`, `cy`, `box_*`
+and `width`/`height`. Both show the same stream.
+
+**The GUI state overrides config files.** `~/.local/state/noctalia/settings.toml` takes
+precedence over `~/.config/noctalia/*.toml`. A widget defined only in a config file does not
+appear unless it is listed in `widget_order` there, and `enabled = false` there beats
+`enabled = true` in your config. Either add the widget through the editor:
+
+```sh
+noctalia msg lockscreen-widgets-edit
+```
+
+or edit `~/.local/state/noctalia/settings.toml` (with Noctalia not rewriting it at the same
+time):
+
+```toml
+[lockscreen_widgets]
+enabled = true
+widget_order = [
+    "screensaver",                       # first = drawn beneath the login box
+    "lockscreen-login-box@DP-2",
+    # ...the rest of your existing entries
+]
+```
+
+The canvas must come **first** in `widget_order`; widgets are drawn in list order, and the
+login box has to be on top.
+
+## Idle timeline
+
+Noctalia owns the idle timeline. Put this in your Noctalia config:
+
+```toml
+[idle.behavior.lock]
+action = "lock"
+timeout = 300          # idle seconds until the session locks and the visuals start
+
+[idle.behavior.screen-off]
+action = "screen_off"
+timeout = 300          # idle seconds until screen off while unlocked
+locked_timeout = 900   # seconds until screen off while locked: how long the saver plays
+```
+
+With these values: after 5 minutes idle the screen locks with visuals playing, and 15
+minutes after the idle start the screen turns off. Suspend behaves as before
+(for example a `lock-and-suspend` behavior). While the screen is off Noctalia stops
+requesting frames, so `noctalia-saverd` uses no GPU or CPU. Input wakes the screen with the
+visuals still running under the login box.
+
+The plugin checks your `[idle]` config once at startup and notifies if the lock behavior is
+disabled, if screen-off would fire before the lock, or if screen-off has no `locked_timeout`.
+
+## Settings
+
+Open them with `noctalia msg settings-open-plugin gammons/noctalia-screensaver`. Changing a
+setting (or the theme colors) restarts the renderer.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `mode` | `mixed` | `milkdrop`, `shaders` or `mixed` (rotate both; shaders about a third of the time) |
+| `preset_dir` | `~/.local/share/noctalia-screensaver/presets` | Folder searched recursively for `.milk` presets |
+| `shader_dir` | `""` | Extra folder of `.glsl` shaders, added to the bundled ones |
+| `preset_duration` | `60` | Seconds per item (10–3600) |
+| `shuffle` | `true` | Random order (each item once per round) or alphabetical |
+| `render_resolution` | `1920x1080` | `1280x720`, `1920x1080` or `2560x1440`; scaled to the screen with `cover` fit |
+| `max_fps` | `60` | Frame-rate cap (15–240) |
+| `max_brightness` | `0.8` | Brightness cap, 0.2–1.0 (OLED-friendly) |
+| `audio` | `system` | `system` (real audio, synthetic when silent for ≥ 2 s), `synthetic`, or `off` |
+| `use_theme_colors` | `true` | Pass the Noctalia palette to shaders |
+| `saverd_path` | `noctalia-saverd` | Renderer command or path (advanced); must keep the binary name `noctalia-saverd` |
+
+Canvas widget settings: `width` (default 3840) and `height` (default 2160), see
+[Lock screen setup](#lock-screen-setup).
+
+Pixel frames are limited by Noctalia to 4096 px per side and 4,194,304 pixels in total,
+so native 4K cannot be streamed; that is why the render size tops out at 2560×1440.
+
+## Keybinds and IPC
+
+All commands go through `noctalia msg plugin gammons/noctalia-screensaver:daemon all <event>`:
+
+| Event | Effect |
+|---|---|
+| `preview show` | Full-screen preview overlay on the focused output (audition visuals without locking) |
+| `preview hide` | Hide the preview; any key or click also dismisses it |
+| `next` | Skip to the next preset or shader |
+| `info` | Notify with the current item's name (also written to `<plugin data dir>/current`) |
+
+The plugin data dir is `~/.local/state/noctalia/plugins/data/gammons/noctalia-screensaver`.
+Example binding for sway:
+
+```
+bindsym $mod+Shift+s exec noctalia msg plugin gammons/noctalia-screensaver:daemon all preview show
+```
+
+## Writing shaders
+
+Drop `.glsl` files into a folder and set it as `shader_dir` (searched recursively). The item
+name is the file name without extension. A shader is a Shadertoy-style fragment shader that
+defines:
+
+```glsl
+void mainImage(out vec4 fragColor, in vec2 fragCoord)
+```
+
+`noctalia-saverd` prepends `#version 330 core` and the declarations below, so do not declare
+them yourself, and appends a `main()` that calls `mainImage` with `gl_FragCoord.xy` and
+forces alpha to 1.0:
+
+```glsl
+uniform float iTime;          // seconds since the shader was loaded
+uniform vec3  iResolution;    // render size in pixels (z = 1.0)
+uniform int   iFrame;         // frame counter
+uniform vec4  uAudio;         // x = bass, y = mid, z = treble, w = overall level
+uniform vec3  uPalette[4];    // 0..1 RGB: primary, secondary, tertiary, surface
+```
+
+Notes:
+
+- `uPalette` is the Noctalia theme (roles `primary`, `secondary`, `tertiary`, `surface`);
+  with `use_theme_colors = false` it is a fixed default palette.
+- With `audio = synthetic` or `off`, or when the system is silent, `uAudio` carries the
+  synthetic signal or zeros: the shader must look good without audio.
+- The renderer caps final brightness (`max_brightness`), but keep large areas dark anyway
+  on OLED panels.
+- Only use code you wrote or that is MIT/CC0. Shaders that fail to compile are skipped and
+  logged as `warn item-failed`.
+- Start from one of the bundled shaders in `saverd/shaders/` (each has a license header).
+
+Preview a shader quickly with `preview show` and `next`, or render frames to disk:
+
+```sh
+noctalia-saverd --only my.glsl --size 1280x720 --dump-frames 30 --out /tmp/frames
+```
+
+## Troubleshooting
+
+Logs: the plugin relays the renderer's status lines to the Noctalia log. If Noctalia runs as
+a systemd user service, use `journalctl --user -u noctalia -f`; otherwise look wherever your
+session starts Noctalia logs to. Lines start with `saverd:`.
+
+| Status | Meaning and fix |
+|---|---|
+| `warn no-presets` | No `.milk` files in `preset_dir`. Run `scripts/fetch-presets.sh` or fix the setting. Shaders play meanwhile. |
+| `warn no-projectm` | Built without libprojectM, or projectM failed to initialise. Install libprojectm 4 and rebuild with `scripts/install.sh`. |
+| `warn pipewire-unavailable` | Cannot open the audio monitor stream. The synthetic signal is used. Check that PipeWire is running. |
+| `warn item-failed <name>` | A preset or shader failed to load or compile and was skipped for this run. If it is *every* shader and the screen is black, the binary was built with a different install prefix: rebuild with `scripts/install.sh`. |
+| `fatal gpu` | EGL/OpenGL initialisation failed. The service does not retry. Check Mesa and your render node permissions; see the env hooks below. |
+| `fatal socket` | The socket in the plugin data dir could not be created or locked. |
+| `fatal args` | The renderer rejected a setting (out of range value). Fix it in the plugin settings. |
+| exit code 4 | Another `noctalia-saverd` already owns the socket. The service waits for the old one to go away; if it persists, `pkill noctalia-saverd`. |
+
+Other problems:
+
+- **Nothing on the lock screen:** check that the widget is in `widget_order` of
+  `~/.local/state/noctalia/settings.toml` and that `enabled = true` there (see
+  [Lock screen setup](#lock-screen-setup)). Check that the plugin is enabled:
+  `noctalia msg plugins list`. Try `preview show` first; if that works, the problem is the
+  widget configuration, not the renderer.
+- **Border around the visuals:** the three `background*` lines are missing.
+- **Visuals cover only part of the screen:** `box_width`/`box_height` and the canvas
+  `width`/`height` do not match the output's logical size.
+- **Repeated crashes:** after 5 crashes within 2 minutes the service stops and notifies.
+  Read the log, then reload the plugin.
+- **Binary not found:** the notification says so; install it or set `saverd_path`.
+
+Debug environment variables for `noctalia-saverd` (not needed normally):
+`SAVERD_FORCE_GBM=1` skips the surfaceless EGL platform and uses GBM, `SAVERD_NO_PBUFFER=1`
+makes the GL context surfaceless instead of current on a pbuffer. Set them in the
+environment Noctalia is started from.
+
+## License
+
+MIT, see `LICENSE`. The bundled shaders in `saverd/shaders/` are original work, also MIT
+(each file carries an `SPDX-License-Identifier` header). MilkDrop presets you download have
+their own authors and licenses; none are bundled.
