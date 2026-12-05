@@ -85,7 +85,8 @@
     "fatal_gpu": "GPU initialisation failed",
     "fatal_args": "renderer rejected its settings",
     "fatal_socket": "renderer socket error",
-    "start_failed": "could not start the renderer"
+    "start_failed": "could not start the renderer",
+    "empty": "no playable presets or shaders — see README Troubleshooting"
   },
   "notify": {
     "title": "Screensaver",
@@ -100,6 +101,8 @@
     "start_failed": "Could not start noctalia-saverd. Check the Noctalia log.",
     "idle_no_lock": "No enabled idle behavior locks the screen, so the screensaver will not appear on its own.",
     "idle_screen_off": "Screen-off is enabled but has no locked timeout, so the screen may turn off right after locking. See the plugin README.",
+    "item_failed_all": "No preset or shader could be loaded, so the lock screen visuals are black. See the plugin README (Troubleshooting).",
+    "idle_locked_order": "Screen-off while locked ({locked} s) is not after the lock timeout ({lock} s), so the visuals would never be seen. See the plugin README.",
     "idle_order": "Screen-off ({screen_off} s) fires before the lock timeout ({lock} s) is reached. See the plugin README.",
     "current_item": "Now showing: {item}",
     "unknown_item": "No item is showing yet."

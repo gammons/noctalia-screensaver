@@ -36,6 +36,7 @@ local startingUntil = 0
 local restartAt = nil
 local crashes = {}
 local warned = {}
+local emptyReported = false -- "item-failed all" seen since the last launch
 
 local function nowMs()
   return noctalia.nowMs()
@@ -82,14 +83,20 @@ local function onLine(line)
   if status.kind == "item" then
     noctalia.state.set("saver.item", { kind = status.code, name = status.rest or "" })
   elseif status.kind == "warn" then
+    noctalia.log("saverd: " .. line)
     if status.code == "no-presets" then
       warnOnce(status.code, "notify.no_presets")
     elseif status.code == "no-projectm" then
       warnOnce(status.code, "notify.no_projectm")
     elseif status.code == "pipewire-unavailable" then
       warnOnce(status.code, "notify.pipewire_unavailable")
-    else
-      noctalia.log("saverd: " .. line)
+    elseif status.code == "item-failed" and status.rest == "all" then
+      -- Every item failed: saverd keeps running but shows black, so surface it.
+      if not fatal and not gaveUp and not emptyReported then
+        emptyReported = true
+        setHealth("empty", "health.empty")
+        noctalia.notifyError(TITLE, noctalia.tr("notify.item_failed_all"))
+      end
     end
   elseif status.kind == "fatal" then
     noctalia.log("saverd: " .. line)
@@ -117,6 +124,7 @@ local function launch()
     quoted[i] = config.shellQuote(arg)
   end
   startingUntil = nowMs() + START_GRACE_MS
+  emptyReported = false
   setHealth("starting", "health.starting")
   if not noctalia.runStream("exec " .. table.concat(quoted, " "), onLine) then
     fatal = true
@@ -292,15 +300,23 @@ local function checkIdleSetup()
   if not hasLock then
     table.insert(messages, noctalia.tr("notify.idle_no_lock"))
   end
+  -- A screen-off with no locked_timeout uses its plain timeout while locked, so
+  -- its effective locked timeout is `timeout`; with one, it is `locked_timeout`.
+  local warnedNoLocked = false
   for _, b in ipairs(screenOff) do
-    if (tonumber(b.locked_timeout) or 0) == 0 then
-      local t = tonumber(b.timeout) or 0
-      if lockTimeout ~= nil and t < lockTimeout then
-        table.insert(messages, noctalia.tr("notify.idle_order", { screen_off = tostring(t), lock = tostring(lockTimeout) }))
-      else
-        table.insert(messages, noctalia.tr("notify.idle_screen_off"))
+    local locked = tonumber(b.locked_timeout) or 0
+    if locked == 0 then
+      if not warnedNoLocked then
+        warnedNoLocked = true
+        local t = tonumber(b.timeout) or 0
+        if lockTimeout ~= nil and t < lockTimeout then
+          table.insert(messages, noctalia.tr("notify.idle_order", { screen_off = tostring(t), lock = tostring(lockTimeout) }))
+        else
+          table.insert(messages, noctalia.tr("notify.idle_screen_off"))
+        end
       end
-      break
+    elseif lockTimeout ~= nil and locked <= lockTimeout then
+      table.insert(messages, noctalia.tr("notify.idle_locked_order", { locked = tostring(locked), lock = tostring(lockTimeout) }))
     end
   end
   if #messages > 0 then

@@ -17,7 +17,8 @@ the renderer idles again. If the renderer is missing or crashes, you get the pla
 screen.
 
 The renderer never captures the screen. PipeWire capture (system audio) runs only while a
-client is connected.
+client is connected and still requesting frames: it stops about 2 seconds after the last
+request (for example while the screen is off) and restarts with the next one.
 
 ## Requirements
 
@@ -146,17 +147,22 @@ timeout = 300          # idle seconds until the session locks and the visuals st
 [idle.behavior.screen-off]
 action = "screen_off"
 timeout = 300          # idle seconds until screen off while unlocked
-locked_timeout = 900   # seconds until screen off while locked: how long the saver plays
+locked_timeout = 900   # idle seconds (from when you stopped using the machine) until the
+                       # screen turns off while locked
 ```
 
-With these values: after 5 minutes idle the screen locks with visuals playing, and 15
-minutes after the idle start the screen turns off. Suspend behaves as before
+Both timeouts count from the start of idle, so the saver plays for
+`locked_timeout - lock.timeout`. With these values: after 5 minutes idle the screen locks
+with visuals playing, and 15 minutes after the idle start the screen turns off, so the
+visuals run for 10 minutes. Suspend behaves as before
 (for example a `lock-and-suspend` behavior). While the screen is off Noctalia stops
 requesting frames, so `noctalia-saverd` uses no GPU or CPU. Input wakes the screen with the
 visuals still running under the login box.
 
 The plugin checks your `[idle]` config once at startup and notifies if the lock behavior is
-disabled, if screen-off would fire before the lock, or if screen-off has no `locked_timeout`.
+disabled, if screen-off would fire before the lock, if screen-off has no `locked_timeout`, or
+if the screen-off's effective locked timeout (`locked_timeout`, or `timeout` when
+`locked_timeout` is 0) is not after the lock timeout, since the visuals would never be seen.
 
 ## Settings
 
@@ -191,7 +197,7 @@ All commands go through `noctalia msg plugin gammons/noctalia-screensaver:daemon
 |---|---|
 | `preview show` | Full-screen preview overlay on the focused output (audition visuals without locking) |
 | `preview hide` | Hide the preview; any key or click also dismisses it |
-| `next` | Skip to the next preset or shader |
+| `next` | Skip to the next preset or shader (takes effect at the next lock or preview when nothing is connected) |
 | `info` | Notify with the current item's name (also written to `<plugin data dir>/current`) |
 
 The plugin data dir is `~/.local/state/noctalia/plugins/data/gammons/noctalia-screensaver`.
@@ -210,6 +216,9 @@ current item, and the renderer's health.
 |---|---|---|---|
 | Bar widget (`:widget`) | Show the preview | Next item | A sparkles glyph; tooltip `Screensaver — <kind>: <name>`, or `Screensaver — starting…` before the first item. If the renderer is missing, crash-looping or failed, the glyph turns the theme's error color and the tooltip says why. Middle click keeps Noctalia's default (widget settings). |
 | Control Center tile (`:toggle`) | Toggle the preview | Next item | "Screensaver", lit while the preview is showing. On a renderer problem the label reads `Screensaver: <problem>`. |
+
+"Next item" (right click) only has something to skip while the renderer is drawing: with
+nothing connected it takes effect at the next lock or preview.
 
 Add the bar widget in `~/.config/noctalia/config.toml` (or pick "Screensaver" in the bar's
 Add-widget picker):
@@ -278,19 +287,21 @@ noctalia-saverd --only my.glsl --size 1280x720 --dump-frames 30 --out /tmp/frame
 
 ## Troubleshooting
 
-Logs: the plugin relays the renderer's status lines to the Noctalia log. If Noctalia runs as
-a systemd user service, use `journalctl --user -u noctalia -f`; otherwise look wherever your
-session starts Noctalia logs to. Lines start with `saverd:`.
+Logs: the plugin relays every status line the renderer prints (`warn`, `fatal`, and any other
+output) to the Noctalia log. If Noctalia runs as a systemd user service, use
+`journalctl --user -u noctalia -f`; otherwise look wherever your session starts Noctalia logs
+to. Lines start with `saverd:`. Some warnings also raise a notification, as noted below.
 
 | Status | Meaning and fix |
 |---|---|
-| `warn no-presets` | No `.milk` files in `preset_dir`. Run `scripts/fetch-presets.sh` or fix the setting. Shaders play meanwhile. |
-| `warn no-projectm` | Built without libprojectM, or projectM failed to initialise. Install libprojectm 4 and rebuild with `scripts/install.sh`. |
-| `warn pipewire-unavailable` | Cannot open the audio monitor stream. The synthetic signal is used. Check that PipeWire is running. |
-| `warn item-failed <name>` | A preset or shader failed to load or compile and was skipped for this run. If it is *every* shader and the screen is black, the binary was built with a different install prefix: rebuild with `scripts/install.sh`. |
+| `warn no-presets` | No `.milk` files in `preset_dir`. Run `scripts/fetch-presets.sh` or fix the setting. Shaders play meanwhile. Notifies once. |
+| `warn no-projectm` | Built without libprojectM, or projectM failed to initialise. Install libprojectm 4 and rebuild with `scripts/install.sh`. Notifies once. |
+| `warn pipewire-unavailable` | Cannot open the audio monitor stream. The synthetic signal is used. Check that PipeWire is running. Notifies once. |
+| `warn item-failed <name>` | A preset or shader failed to load or compile and was skipped for this run. Log only. |
+| `warn item-failed all` | Every preset and shader failed, so the screen is black. The bar widget and tile show the error state ("no playable presets or shaders") and you get an error notification; the renderer keeps running. Likely causes: the binary was built with a different install prefix so the bundled shaders are not found (rebuild with `scripts/install.sh`), or `mode = milkdrop` with an empty `preset_dir` and no `shader_dir` shaders. Fix it, then restart the renderer (`pkill noctalia-saverd`). |
 | `fatal gpu` | EGL/OpenGL initialisation failed. The service does not retry. Check Mesa and your render node permissions; see the env hooks below. |
-| `fatal socket` | The socket in the plugin data dir could not be created or locked. |
-| `fatal args` | The renderer rejected a setting (out of range value). Fix it in the plugin settings. |
+| `fatal socket` | The socket in the plugin data dir could not be created or locked. Like `fatal args` and `fatal gpu`, the service stops retrying until the plugin is reloaded. |
+| `fatal args` | The renderer rejected a setting (out of range value). Fix it in the plugin settings; the service does not retry until the plugin reloads, which changing a setting does. |
 | exit code 4 | Another `noctalia-saverd` already owns the socket. The service waits for the old one to go away; if it persists, `pkill noctalia-saverd`. |
 
 Other problems:
