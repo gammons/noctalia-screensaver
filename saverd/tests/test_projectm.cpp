@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -17,8 +18,10 @@
 #include "audio.hpp"
 #include "content.hpp"
 #include "gpu.hpp"
+#include "options.hpp"
 #include "post_process.hpp"
 #include "projectm_source.hpp"
+#include "shader_source.hpp"
 
 namespace fs = std::filesystem;
 
@@ -68,6 +71,17 @@ double lumaStdDev(const std::vector<uint8_t>& px) {
   return std::sqrt(std::max(0.0, sum2 / n - mean * mean));
 }
 
+double meanAbsDiff(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+  double d = 0;
+  size_t n = 0;
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (i % 4 == 3) continue;
+    d += std::abs(int(a[i]) - int(b[i])) / 255.0;
+    ++n;
+  }
+  return d / n;
+}
+
 AudioFrame syntheticAudio(double t) {
   AudioFrame a;
   for (size_t i = 0; i < kAudioFrames; ++i) {
@@ -88,7 +102,7 @@ fs::path fixture() { return fs::path(SAVERD_TEST_FIXTURE_DIR) / "presets" / "sim
 TEST_CASE("projectM loads and renders fixture preset", "[projectm]") {
   Rig rig;
   REQUIRE_GPU(rig);
-  ProjectMSource src(kW, kH);
+  ProjectMSource src(kW, kH, rig.gpu->hasDefaultFramebuffer());
   std::string err;
   REQUIRE(src.load(milk(fixture()), err));
   CHECK(err.empty());
@@ -105,7 +119,7 @@ TEST_CASE("projectM loads and renders fixture preset", "[projectm]") {
 TEST_CASE("projectM missing preset fails load", "[projectm]") {
   Rig rig;
   REQUIRE_GPU(rig);
-  ProjectMSource src(kW, kH);
+  ProjectMSource src(kW, kH, rig.gpu->hasDefaultFramebuffer());
   std::string err;
   CHECK_FALSE(src.load(milk("/nonexistent/dir/nothing.milk"), err));
   CHECK(err.find("/nonexistent/dir/nothing.milk") != std::string::npos);
@@ -115,7 +129,7 @@ TEST_CASE("projectM missing preset fails load", "[projectm]") {
 TEST_CASE("projectM unparsable preset fails load naming the path", "[projectm]") {
   Rig rig;
   REQUIRE_GPU(rig);
-  ProjectMSource src(kW, kH);
+  ProjectMSource src(kW, kH, rig.gpu->hasDefaultFramebuffer());
   fs::path p = fs::temp_directory_path() / "saverd-test-garbage.milk";
   std::ofstream(p) << "[preset00]\nper_frame_1=a = (;\n"; // equation syntax error
   std::string err;
@@ -129,7 +143,7 @@ TEST_CASE("projectM unparsable preset fails load naming the path", "[projectm]")
 TEST_CASE("projectM failed load keeps the previous preset", "[projectm]") {
   Rig rig;
   REQUIRE_GPU(rig);
-  ProjectMSource src(kW, kH);
+  ProjectMSource src(kW, kH, rig.gpu->hasDefaultFramebuffer());
   std::string err;
   REQUIRE(src.load(milk(fixture()), err));
   REQUIRE_FALSE(src.load(milk("/nonexistent/dir/nothing.milk"), err));
@@ -142,7 +156,74 @@ TEST_CASE("projectM failed load keeps the previous preset", "[projectm]") {
 }
 
 TEST_CASE("projectM soft cut only from MilkDrop items", "[projectm]") {
-  ProjectMSource src(kW, kH);
+  ProjectMSource src(kW, kH, true);
   CHECK(src.softCutFrom(milk("a.milk")));
   CHECK_FALSE(src.softCutFrom(Item{Item::Kind::Shader, "a.glsl"}));
+}
+
+TEST_CASE("projectM without a default framebuffer fails load clearly", "[projectm]") {
+  ProjectMSource src(kW, kH, false);
+  std::string err;
+  CHECK_FALSE(src.load(milk(fixture()), err));
+  CHECK(err.find("pbuffer-capable EGL config") != std::string::npos);
+}
+
+// ShaderSource and PostProcess must not depend on state projectM leaves behind,
+// and the projectM blit must not depend on state the previous source left.
+TEST_CASE("shader and projectM sources interleave cleanly", "[projectm]") {
+  Rig rig;
+  REQUIRE_GPU(rig);
+  const Item plasma{Item::Kind::Shader, fs::path(SAVERD_SOURCE_SHADER_DIR) / "plasma.glsl"};
+  const std::array<Rgb, 4> palette = Options{}.palette;
+  std::string err;
+
+  ShaderSource refSrc(palette);
+  REQUIRE(refSrc.load(plasma, err));
+  const auto reference = rig.frame(refSrc, 1.0, AudioFrame{});
+  REQUIRE(lumaStdDev(reference) > 0.01);
+
+  ProjectMSource pm(kW, kH, rig.gpu->hasDefaultFramebuffer());
+  REQUIRE(pm.load(milk(fixture()), err));
+  auto pmFrames = [&](int n) {
+    std::vector<uint8_t> px;
+    for (int i = 0; i < n; ++i) {
+      px = rig.frame(pm, i / 30.0, syntheticAudio(i * 0.01));
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return px;
+  };
+
+  SECTION("shader -> projectM -> shader") {
+    ShaderSource a(palette), b(palette);
+    REQUIRE(a.load(plasma, err));
+    REQUIRE(b.load(plasma, err));
+    rig.frame(a, 0.5, AudioFrame{});
+    CHECK(lumaStdDev(pmFrames(10)) > 0.01);
+    auto px = rig.frame(b, 1.0, AudioFrame{});
+    CHECK(glGetError() == GL_NO_ERROR);
+    CHECK(lumaStdDev(px) > 0.01);
+    CHECK(meanAbsDiff(px, reference) < 0.002);
+  }
+
+  SECTION("projectM -> shader") {
+    ShaderSource b(palette);
+    REQUIRE(b.load(plasma, err));
+    pmFrames(10);
+    auto px = rig.frame(b, 1.0, AudioFrame{});
+    CHECK(glGetError() == GL_NO_ERROR);
+    CHECK(lumaStdDev(px) > 0.01);
+    CHECK(meanAbsDiff(px, reference) < 0.002);
+  }
+
+  SECTION("shader -> projectM with hostile blit state") {
+    ShaderSource a(palette);
+    REQUIRE(a.load(plasma, err));
+    rig.frame(a, 0.5, AudioFrame{});
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(0, 0, 4, 4);
+    glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
+    glEnable(GL_FRAMEBUFFER_SRGB);
+    CHECK(lumaStdDev(pmFrames(10)) > 0.01);
+    CHECK(glGetError() == GL_NO_ERROR);
+  }
 }

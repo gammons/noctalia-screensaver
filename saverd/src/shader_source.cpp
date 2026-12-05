@@ -58,10 +58,7 @@ void ShaderSource::render(double tSeconds, const AudioFrame& audio, unsigned fbo
   if (!program_) return;
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
   glViewport(0, 0, w, h);
-  glDisable(GL_BLEND);
-  glDisable(GL_DEPTH_TEST);
-  glDisable(GL_CULL_FACE);
-  glDisable(GL_SCISSOR_TEST);
+  resetDrawState();
   glUseProgram(program_);
   glUniform1f(u_.time, float(tSeconds));
   glUniform3f(u_.resolution, float(w), float(h), 1.0f);

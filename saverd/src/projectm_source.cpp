@@ -5,6 +5,8 @@
 
 #include <filesystem>
 
+#include "gpu.hpp"
+
 namespace {
 
 constexpr double kSoftCutSeconds = 3.0;
@@ -36,6 +38,10 @@ bool ProjectMSource::ensureInstance(std::string& err) {
 }
 
 bool ProjectMSource::load(const Item& item, std::string& err) {
+  if (!hasDefaultFramebuffer_) {
+    err = "projectM requires a pbuffer-capable EGL config; MilkDrop unavailable on this GPU/driver";
+    return false;
+  }
   if (!ensureInstance(err)) return false;
 
   std::error_code ec;
@@ -70,10 +76,13 @@ void ProjectMSource::render(double /*tSeconds*/, const AudioFrame& audio, unsign
   // projectM 4.1 always draws its final pass into the default framebuffer
   // (the context's pbuffer), so render there and blit into the target. Both
   // have a bottom-left origin, so no flip is needed.
+  resetDrawState();
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   glViewport(0, 0, w, h);
   projectm_opengl_render_frame(pm_);
 
+  // Blits honour scissor, colour mask and sRGB state, which projectM may have changed.
+  resetDrawState();
   glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
   glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);

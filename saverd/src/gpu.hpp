@@ -21,6 +21,10 @@ public:
   unsigned sceneFbo() const { return sceneFbo_; }
   unsigned sceneTexture() const { return sceneTex_; }
   unsigned outputFbo() const { return outFbo_; }
+  // True when the context is current on a pbuffer, i.e. framebuffer 0 exists.
+  // False on platforms without pbuffer configs (e.g. Mesa GBM); then only
+  // sources that render into the given FBO directly (not projectM) work.
+  bool hasDefaultFramebuffer() const { return surface_ != nullptr; }
 
   // Reads the output target into rgbaTopDown (width*height*4 bytes), rows
   // flipped so the first row is the top of the image; alpha forced to 255.
@@ -39,6 +43,12 @@ private:
   int w_ = 0, h_ = 0;
   unsigned sceneFbo_ = 0, sceneTex_ = 0, outFbo_ = 0, outTex_ = 0;
 };
+
+// Puts the fixed-function state that affects draws and blits into a known state
+// (no blend/depth/stencil/scissor/cull/sRGB, all colour channels writable,
+// default sampler on unit 0). Call at the start of a pass; third-party renderers
+// such as projectM change this state.
+void resetDrawState();
 
 // Vertex shader drawing one oversized triangle from gl_VertexID (needs a bound VAO).
 extern const char* const kFullscreenVertexShader;

@@ -36,13 +36,9 @@ bool PostProcess::init(std::string& err) {
 void PostProcess::apply(unsigned srcTexture, unsigned dstFbo, int w, int h, float brightness, float fade) {
   glBindFramebuffer(GL_FRAMEBUFFER, dstFbo);
   glViewport(0, 0, w, h);
-  glDisable(GL_BLEND);
-  glDisable(GL_DEPTH_TEST);
-  glDisable(GL_CULL_FACE);
-  glDisable(GL_SCISSOR_TEST);
+  resetDrawState();
   glUseProgram(program_);
   glUniform1f(gainLoc_, brightness * fade);
-  glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, srcTexture);
   glBindVertexArray(vao_);
   glDrawArrays(GL_TRIANGLES, 0, 3);

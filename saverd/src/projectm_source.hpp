@@ -12,7 +12,10 @@ struct projectm;
 // context). projectM animates on wall-clock time, so render() ignores tSeconds.
 class ProjectMSource : public Source {
 public:
-  ProjectMSource(int w, int h) : w_(w), h_(h) {}
+  // hasDefaultFramebuffer is GpuContext::hasDefaultFramebuffer(): projectM 4.1
+  // renders into framebuffer 0, so without one load() fails with a clear message.
+  ProjectMSource(int w, int h, bool hasDefaultFramebuffer)
+      : w_(w), h_(h), hasDefaultFramebuffer_(hasDefaultFramebuffer) {}
   ~ProjectMSource() override;
   ProjectMSource(const ProjectMSource&) = delete;
   ProjectMSource& operator=(const ProjectMSource&) = delete;
@@ -29,6 +32,7 @@ private:
   bool ensureInstance(std::string& err);
 
   int w_, h_;
+  bool hasDefaultFramebuffer_;
   projectm* pm_ = nullptr;
   std::string failure_; // set by the preset-switch-failed callback during load()
 };

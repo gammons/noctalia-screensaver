@@ -1,12 +1,15 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <epoxy/gl.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -260,4 +263,80 @@ TEST_CASE("iFrame counts frames since load and uniforms are fed", "[render]") {
   CHECK(px[0] == 2);
   CHECK(std::abs(int(px[1]) - 128) <= 1);
   CHECK(std::abs(int(px[2]) - int(std::lround(0x26 / 255.0 * 255))) <= 1);
+}
+
+namespace {
+
+// Sets an environment variable for the lifetime of the object.
+struct ScopedEnv {
+  const char* name;
+  ScopedEnv(const char* n, const char* v) : name(n) { setenv(n, v, 1); }
+  ~ScopedEnv() { unsetenv(name); }
+};
+
+std::vector<uint8_t> plasmaFrame(Rig& rig, double t) {
+  ShaderSource src(testPalette());
+  std::string err;
+  REQUIRE(src.load(shaderItem(fs::path(SAVERD_SOURCE_SHADER_DIR) / "plasma.glsl"), err));
+  return rig.frame(src, t);
+}
+
+} // namespace
+
+TEST_CASE("default context has a default framebuffer", "[render][gpu]") {
+  Rig rig;
+  REQUIRE_GPU(rig);
+  CHECK(rig.gpu->hasDefaultFramebuffer());
+}
+
+TEST_CASE("context without pbuffer renders shaders surfaceless", "[render][gpu]") {
+  Rig reference;
+  REQUIRE_GPU(reference);
+  auto ref = plasmaFrame(reference, 1.0);
+
+  ScopedEnv env("SAVERD_NO_PBUFFER", "1");
+  Rig rig;
+  REQUIRE_GPU(rig);
+  CHECK_FALSE(rig.gpu->hasDefaultFramebuffer());
+  auto px = plasmaFrame(rig, 1.0);
+  CHECK(lumaStdDev(px) > 0.01);
+  CHECK(meanAbsDiff(px, ref) < 0.002);
+  CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("GBM platform context renders shaders", "[render][gpu]") {
+  ScopedEnv env("SAVERD_FORCE_GBM", "1");
+  Rig rig;
+  if (!rig.gpu) {
+    std::cerr << "SKIP: GBM platform unavailable here: " << rig.err << "\n";
+    SKIP("GBM platform unavailable: " + rig.err);
+  }
+  std::cerr << "GBM context up; hasDefaultFramebuffer=" << rig.gpu->hasDefaultFramebuffer() << "\n";
+  auto px = plasmaFrame(rig, 1.0);
+  CHECK(lumaStdDev(px) > 0.01);
+  CHECK(glGetError() == GL_NO_ERROR);
+}
+
+TEST_CASE("shader and post-process ignore leftover GL state", "[render][gpu]") {
+  Rig rig;
+  REQUIRE_GPU(rig);
+  auto ref = plasmaFrame(rig, 1.0);
+  plasmaFrame(rig, 2.0); // targets now hold different content, so masked/clipped writes show up
+
+  glEnable(GL_SCISSOR_TEST);
+  glScissor(0, 0, 4, 4);
+  glEnable(GL_STENCIL_TEST);
+  glEnable(GL_FRAMEBUFFER_SRGB);
+  glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_FALSE);
+  GLuint sampler = 0;
+  glGenSamplers(1, &sampler);
+  glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glBindSampler(0, sampler);
+
+  auto px = plasmaFrame(rig, 1.0);
+  CHECK(glGetError() == GL_NO_ERROR);
+  CHECK(meanAbsDiff(px, ref) < 0.002);
+
+  glBindSampler(0, 0);
+  glDeleteSamplers(1, &sampler);
 }

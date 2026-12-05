@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -37,6 +38,13 @@ std::string eglErrorName() {
   case EGL_BAD_NATIVE_WINDOW: return "EGL_BAD_NATIVE_WINDOW";
   default: return "EGL error";
   }
+}
+
+// Test hooks: SAVERD_FORCE_GBM=1 skips the surfaceless platform, SAVERD_NO_PBUFFER=1
+// skips the pbuffer config (context stays surfaceless).
+bool envFlag(const char* name) {
+  const char* v = std::getenv(name);
+  return v && *v && std::strcmp(v, "0") != 0;
 }
 
 bool hasExtension(const char* list, const char* name) {
@@ -99,6 +107,18 @@ unsigned buildProgram(const std::string& vertexSrc, const std::string& fragmentS
   return prog;
 }
 
+void resetDrawState() {
+  glDisable(GL_BLEND);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_STENCIL_TEST);
+  glDisable(GL_CULL_FACE);
+  glDisable(GL_SCISSOR_TEST);
+  glDisable(GL_FRAMEBUFFER_SRGB);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  glActiveTexture(GL_TEXTURE0);
+  glBindSampler(0, 0);
+}
+
 bool GpuContext::openDisplay(std::string& err) {
   auto getPlatformDisplay =
       reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(eglGetProcAddress("eglGetPlatformDisplayEXT"));
@@ -109,7 +129,9 @@ bool GpuContext::openDisplay(std::string& err) {
   const char* clientExts = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
 
   std::string surfacelessErr = "EGL_MESA_platform_surfaceless not offered";
-  if (hasExtension(clientExts, "EGL_MESA_platform_surfaceless")) {
+  if (envFlag("SAVERD_FORCE_GBM")) {
+    surfacelessErr = "surfaceless platform skipped (SAVERD_FORCE_GBM)";
+  } else if (hasExtension(clientExts, "EGL_MESA_platform_surfaceless")) {
     EGLDisplay d = getPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr);
     EGLint major = 0, minor = 0;
     if (d != EGL_NO_DISPLAY && eglInitialize(d, &major, &minor)) {
@@ -184,25 +206,38 @@ std::unique_ptr<GpuContext> GpuContext::create(int w, int h, std::string& err) {
     return nullptr;
   }
 
-  // A pbuffer gives the context a default framebuffer (FB 0). libprojectM 4.1
-  // always renders its final pass there, so sources that need it blit from it.
-  const EGLint cfgAttribs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
-                               EGL_RED_SIZE,        8,              EGL_GREEN_SIZE,   8,
-                               EGL_BLUE_SIZE,       8,              EGL_ALPHA_SIZE,   8,
-                               EGL_NONE};
+  // Preferably current on a pbuffer: it gives the context a default framebuffer
+  // (FB 0), which libprojectM 4.1 always renders its final pass into. Some
+  // platforms (e.g. Mesa GBM) offer no pbuffer configs; then the context is
+  // current surfaceless, as before, and hasDefaultFramebuffer() is false.
   EGLConfig cfg = nullptr;
-  EGLint nCfg = 0;
-  if (!eglChooseConfig(dpy, cfgAttribs, &cfg, 1, &nCfg) || nCfg < 1) {
-    err = "no EGL config with RGBA8 + pbuffer support: " + eglErrorName();
-    return nullptr;
+  EGLSurface pbuffer = EGL_NO_SURFACE;
+  if (!envFlag("SAVERD_NO_PBUFFER")) {
+    const EGLint pbCfgAttribs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+                                   EGL_RED_SIZE,        8,              EGL_GREEN_SIZE,   8,
+                                   EGL_BLUE_SIZE,       8,              EGL_ALPHA_SIZE,   8,
+                                   EGL_NONE};
+    EGLConfig pbCfg = nullptr;
+    EGLint nCfg = 0;
+    if (eglChooseConfig(dpy, pbCfgAttribs, &pbCfg, 1, &nCfg) && nCfg >= 1) {
+      const EGLint pbAttribs[] = {EGL_WIDTH, w, EGL_HEIGHT, h, EGL_NONE};
+      pbuffer = eglCreatePbufferSurface(dpy, pbCfg, pbAttribs);
+      if (pbuffer != EGL_NO_SURFACE) cfg = pbCfg;
+    }
   }
-  const EGLint pbAttribs[] = {EGL_WIDTH, w, EGL_HEIGHT, h, EGL_NONE};
-  EGLSurface pbuffer = eglCreatePbufferSurface(dpy, cfg, pbAttribs);
   if (pbuffer == EGL_NO_SURFACE) {
-    err = "cannot create " + std::to_string(w) + "x" + std::to_string(h) + " pbuffer surface: " + eglErrorName();
-    return nullptr;
+    const EGLint cfgAttribs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_SURFACE_TYPE, 0, EGL_NONE};
+    EGLint nCfg = 0;
+    if (!eglChooseConfig(dpy, cfgAttribs, &cfg, 1, &nCfg) || nCfg < 1) {
+      // Some drivers refuse EGL_SURFACE_TYPE 0; a surfaceless context may use any config.
+      const EGLint relaxed[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_NONE};
+      if (!eglChooseConfig(dpy, relaxed, &cfg, 1, &nCfg) || nCfg < 1) {
+        err = "no usable EGL config: " + eglErrorName();
+        return nullptr;
+      }
+    }
   }
-  g->surface_ = pbuffer;
+  g->surface_ = pbuffer == EGL_NO_SURFACE ? nullptr : pbuffer;
 
   const EGLint ctxAttribs[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 3,
                                EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE};
@@ -213,7 +248,8 @@ std::unique_ptr<GpuContext> GpuContext::create(int w, int h, std::string& err) {
   }
   g->context_ = ctx;
   if (!eglMakeCurrent(dpy, pbuffer, pbuffer, ctx)) {
-    err = "eglMakeCurrent (pbuffer) failed: " + eglErrorName();
+    err = std::string("eglMakeCurrent (") + (pbuffer == EGL_NO_SURFACE ? "surfaceless" : "pbuffer") +
+          ") failed: " + eglErrorName();
     return nullptr;
   }
 
@@ -227,8 +263,8 @@ GpuContext::~GpuContext() {
   if (display_) {
     auto dpy = static_cast<EGLDisplay>(display_);
     if (context_) {
-      eglMakeCurrent(dpy, static_cast<EGLSurface>(surface_), static_cast<EGLSurface>(surface_),
-                     static_cast<EGLContext>(context_));
+      EGLSurface surf = surface_ ? static_cast<EGLSurface>(surface_) : EGL_NO_SURFACE;
+      eglMakeCurrent(dpy, surf, surf, static_cast<EGLContext>(context_));
       if (outFbo_) glDeleteFramebuffers(1, &outFbo_);
       if (outTex_) glDeleteTextures(1, &outTex_);
       if (sceneFbo_) glDeleteFramebuffers(1, &sceneFbo_);
