@@ -68,6 +68,25 @@
       "description": "Height of the canvas in logical pixels. Match your output height (for example 2160)."
     }
   },
+  "widget": {
+    "tooltip_item": "Screensaver — {kind}: {name}",
+    "tooltip_starting": "Screensaver — starting…",
+    "tooltip_problem": "Screensaver — {detail}"
+  },
+  "shortcut": {
+    "label": "Screensaver",
+    "label_problem": "Screensaver: {detail}"
+  },
+  "health": {
+    "starting": "starting…",
+    "restarting": "restarting…",
+    "missing": "noctalia-saverd not found",
+    "crashloop": "renderer keeps crashing",
+    "fatal_gpu": "GPU initialisation failed",
+    "fatal_args": "renderer rejected its settings",
+    "fatal_socket": "renderer socket error",
+    "start_failed": "could not start the renderer"
+  },
   "notify": {
     "title": "Screensaver",
     "missing_binary": "noctalia-saverd was not found. Install it as described in the plugin README, or set its path in the plugin settings.",

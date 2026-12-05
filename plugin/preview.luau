@@ -1,9 +1,13 @@
 --!nonstrict
--- Full-screen preview overlay. Any click, key or text input dismisses it.
+-- Full-screen preview overlay, shown by the service. Any click, key or text input
+-- dismisses it.
 
 local config = require("./lib/config.luau")
 
+-- Dismissal stays local so a missing service can never leave the overlay stuck;
+-- the state key tells the service and the tile the preview is gone.
 local function hide()
+  noctalia.state.set("saver.preview", false)
   noctalia.layer.hide("preview")
 end
 

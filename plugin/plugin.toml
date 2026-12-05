@@ -4,10 +4,12 @@
 #                     serves them over the ui.pixelStream socket protocol
 # desktop_widget   -> canvas: shows the stream; place it first in [lockscreen_widgets]
 # layer (preview)  -> full-screen preview overlay; any click or key dismisses it
+# widget           -> bar glyph: click previews, right click skips to the next item
+# shortcut (toggle)-> Control Center tile: click toggles the preview, right click skips
 
 id = "gammons/noctalia-screensaver"
 name = "Screensaver"
-version = "0.1.0"
+version = "0.2.0"
 plugin_api = 50
 author = "gammons"
 license = "MIT"
@@ -149,3 +151,11 @@ layer = "overlay"
 anchors = ["top", "bottom", "left", "right"]
 keyboard = "exclusive"
 output = "focused"
+
+[[widget]]
+id = "widget"
+entry = "widget.luau"
+
+[[shortcut]]
+id = "toggle"
+entry = "shortcut.luau"

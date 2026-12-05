@@ -1,5 +1,6 @@
 --!nonstrict
--- Pure helpers shared by the entries: paths, saverd argv, shell quoting, status parsing.
+-- Helpers shared by the entries: paths, saverd argv, shell quoting, status parsing,
+-- and the command/health conventions of the shared state.
 
 local M = {}
 
@@ -39,6 +40,16 @@ function M.paletteArg()
     parts[i] = color:lower()
   end
   return table.concat(parts, ",")
+end
+
+-- Entries other than the service ask it to act through the saver.cmd state key;
+-- n makes every command a distinct value so repeated ops still notify watchers.
+function M.sendCommand(op)
+  noctalia.state.set("saver.cmd", { op = op, n = noctalia.nowMs() })
+end
+
+function M.isProblem(health)
+  return health ~= nil and health ~= "ok" and health ~= "starting"
 end
 
 function M.shellQuote(s)

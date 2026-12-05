@@ -49,14 +49,38 @@ local function warnOnce(code, key, subst)
   noctalia.notify(TITLE, noctalia.tr(key, subst))
 end
 
+local health = nil
+
+local function setHealth(value, detailKey, subst)
+  if value == health and detailKey == nil then
+    return
+  end
+  health = value
+  local detail = detailKey ~= nil and noctalia.tr(detailKey, subst) or ""
+  -- Watchers see the keys change one at a time; publish the detail first when a
+  -- problem starts and last when it ends so they never show a problem without it.
+  if config.isProblem(value) then
+    noctalia.state.set("saver.healthDetail", detail)
+    noctalia.state.set("saver.health", value)
+  else
+    noctalia.state.set("saver.health", value)
+    noctalia.state.set("saver.healthDetail", detail)
+  end
+end
+
 local function onLine(line)
   local status = config.parseStatus(line)
   if status == nil then
     noctalia.log("saverd: " .. line)
     return
   end
+  if status.kind == "ready" or status.kind == "item" then
+    if not fatal and not gaveUp then
+      setHealth("ok")
+    end
+  end
   if status.kind == "item" then
-    noctalia.state.set("saver.item", status.rest or "")
+    noctalia.state.set("saver.item", { kind = status.code, name = status.rest or "" })
   elseif status.kind == "warn" then
     if status.code == "no-presets" then
       warnOnce(status.code, "notify.no_presets")
@@ -75,6 +99,7 @@ local function onLine(line)
     local key = ({ gpu = "notify.fatal_gpu", args = "notify.fatal_args", socket = "notify.fatal_socket" })[status.code]
     if key ~= nil then
       fatal = true
+      setHealth("fatal", "health.fatal_" .. status.code)
       noctalia.notifyError(TITLE, noctalia.tr(key, { detail = status.rest or "" }))
     end
   else
@@ -92,8 +117,10 @@ local function launch()
     quoted[i] = config.shellQuote(arg)
   end
   startingUntil = nowMs() + START_GRACE_MS
+  setHealth("starting", "health.starting")
   if not noctalia.runStream("exec " .. table.concat(quoted, " "), onLine) then
     fatal = true
+    setHealth("fatal", "health.start_failed")
     noctalia.notifyError(TITLE, noctalia.tr("notify.start_failed"))
   end
 end
@@ -106,11 +133,13 @@ local function onCrash()
   end
   if #crashes >= MAX_CRASHES then
     gaveUp = true
+    setHealth("crashloop", "health.crashloop")
     noctalia.notifyError(TITLE, noctalia.tr("notify.crash_loop"))
     return
   end
   local delay = BACKOFF_SEC[math.min(#crashes, #BACKOFF_SEC)]
   noctalia.log(`saverd exited unexpectedly; restarting in {delay} s`)
+  setHealth("starting", "health.restarting")
   restartAt = now + delay * 1000
 end
 
@@ -147,8 +176,8 @@ end
 
 local function currentItem()
   local item = noctalia.state.get("saver.item")
-  if type(item) == "string" and item ~= "" then
-    return item
+  if type(item) == "table" and type(item.name) == "string" and item.name ~= "" then
+    return item.name
   end
   local raw = noctalia.readFile(noctalia.pluginDataDir() .. "/current")
   if raw ~= nil then
@@ -160,9 +189,63 @@ local function currentItem()
   return nil
 end
 
+local previewShown = noctalia.state.get("saver.preview") == true
+
+local function showPreview()
+  previewShown = true
+  noctalia.state.set("saver.preview", true)
+  noctalia.layer.show("preview")
+end
+
+local function hidePreview()
+  previewShown = false
+  noctalia.state.set("saver.preview", false)
+  noctalia.layer.hide("preview")
+end
+
+local function nextItem()
+  noctalia.runAsync({ "pkill", "-USR1", "-f", "noctalia-saverd.*" .. escapeRegex(socketPath) })
+end
+
+-- The preview layer reports its own dismissal (click or key) through this key.
+noctalia.state.watch("saver.preview", function(value)
+  previewShown = value == true
+end)
+
+local function runCommand(op)
+  if op == "preview-show" then
+    showPreview()
+  elseif op == "preview-hide" then
+    hidePreview()
+  elseif op == "preview-toggle" then
+    if previewShown then
+      hidePreview()
+    else
+      showPreview()
+    end
+  elseif op == "next" then
+    nextItem()
+  end
+end
+
+-- Commands from the bar widget and the control-center tile. A command already in
+-- the channel when the service (re)loads was handled by the previous instance.
+local lastCommand = nil
+local pending = noctalia.state.get("saver.cmd")
+if type(pending) == "table" then
+  lastCommand = pending.n
+end
+noctalia.state.watch("saver.cmd", function(cmd)
+  if type(cmd) ~= "table" or cmd.n == lastCommand then
+    return
+  end
+  lastCommand = cmd.n
+  runCommand(cmd.op)
+end)
+
 function onIpc(event, payload)
   if event == "next" then
-    noctalia.runAsync({ "pkill", "-USR1", "-f", "noctalia-saverd.*" .. escapeRegex(socketPath) })
+    nextItem()
   elseif event == "info" then
     local item = currentItem()
     if item ~= nil then
@@ -172,9 +255,9 @@ function onIpc(event, payload)
     end
   elseif event == "preview" then
     if payload == "show" then
-      noctalia.layer.show("preview")
+      showPreview()
     elseif payload == "hide" then
-      noctalia.layer.hide("preview")
+      hidePreview()
     end
   end
 end
@@ -231,8 +314,10 @@ checkIdleSetup()
 binary = config.resolveBinary(cfg.saverd_path)
 if binary == nil then
   fatal = true
+  setHealth("missing", "health.missing")
   noctalia.notifyError(TITLE, noctalia.tr("notify.missing_binary"))
 else
+  setHealth("starting", "health.starting")
   -- A reload can race the previous saverd's shutdown; if it is still alive, wait
   -- a moment instead of starting a second instance that would exit with code 4.
   booting = true

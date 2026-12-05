@@ -201,6 +201,41 @@ Example binding for sway:
 bindsym $mod+Shift+s exec noctalia msg plugin gammons/noctalia-screensaver:daemon all preview show
 ```
 
+## Bar widget & Control Center tile
+
+Two optional clickable entries sit on top of the service. Both show the same state: the
+current item, and the renderer's health.
+
+| | Left click | Right click | Shows |
+|---|---|---|---|
+| Bar widget (`:widget`) | Show the preview | Next item | A sparkles glyph; tooltip `Screensaver — <kind>: <name>`, or `Screensaver — starting…` before the first item. If the renderer is missing, crash-looping or failed, the glyph turns the theme's error color and the tooltip says why. Middle click keeps Noctalia's default (widget settings). |
+| Control Center tile (`:toggle`) | Toggle the preview | Next item | "Screensaver", lit while the preview is showing. On a renderer problem the label reads `Screensaver: <problem>`. |
+
+Add the bar widget in `~/.config/noctalia/config.toml` (or pick "Screensaver" in the bar's
+Add-widget picker):
+
+```toml
+[bar.default]
+end = [ "screensaver", "clock" ]   # wherever you want it
+
+[widget.screensaver]
+type = "gammons/noctalia-screensaver:widget"
+```
+
+Add the tile from Settings → Control Center → Shortcuts, or in the config:
+
+```toml
+[[control_center.shortcuts]]
+type = "gammons/noctalia-screensaver:toggle"
+```
+
+The Home tab shows at most 6 shortcuts, and declaring any `[[control_center.shortcuts]]`
+replaces the default set (`wifi`, `bluetooth`, `caffeine`, `nightlight`, `notification`,
+`power_profile`), so list the ones you want to keep and drop one to make room.
+
+The preview overlay covers the Control Center, so once it is showing, any click or key
+dismisses it (the tile's click only toggles it on).
+
 ## Writing shaders
 
 Drop `.glsl` files into a folder and set it as `shader_dir` (searched recursively). The item
@@ -270,7 +305,9 @@ Other problems:
   `width`/`height` do not match the output's logical size.
 - **Repeated crashes:** after 5 crashes within 2 minutes the service stops and notifies.
   Read the log, then reload the plugin.
-- **Binary not found:** the notification says so; install it or set `saverd_path`.
+- **Binary not found:** the notification says so; install it or set `saverd_path`. The bar
+  widget turns red with the same message. After installing it, reload the plugin
+  (`noctalia msg plugins disable gammons/noctalia-screensaver`, then `enable`).
 
 Debug environment variables for `noctalia-saverd` (not needed normally):
 `SAVERD_FORCE_GBM=1` skips the surfaceless EGL platform and uses GBM, `SAVERD_NO_PBUFFER=1`
