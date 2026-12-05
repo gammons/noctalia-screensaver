@@ -48,6 +48,12 @@ installs `noctalia-saverd` to `~/.local/bin` and the bundled shaders to
 `~/.local/share/noctalia/plugins/noctalia-screensaver`. It replaces an existing symlink at
 that path but refuses to overwrite a real directory.
 
+If you install the plugin from a Noctalia plugin source instead
+(`noctalia msg plugins source add gammons git https://github.com/gammons/noctalia-screensaver`),
+run `scripts/install.sh --renderer-only`: it builds and installs only `noctalia-saverd` and
+skips the symlink, which would otherwise shadow the source's copy (Noctalia's local data dir
+outranks every source).
+
 The bundled shader directory is baked into the binary at configure time from the install
 prefix. If you build by hand, configure with the prefix you install to, or the renderer
 looks in the wrong place and shows black (`warn item-failed` for every shader):

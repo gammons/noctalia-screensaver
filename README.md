@@ -60,10 +60,15 @@ noctalia msg plugins enable gammons/noctalia-screensaver
 ```
 
 Alternatively, add this repository as a Noctalia plugin source and enable the plugin from it.
-The renderer is not part of the plugin, so you still need to run `scripts/install.sh` once
-(`~/.local/bin` is found even when it is not on Noctalia's `PATH`):
+The renderer is not part of the plugin, so you still need to build and install it once with
+`scripts/install.sh --renderer-only` (`~/.local/bin` is found even when it is not on
+Noctalia's `PATH`). Use that flag rather than plain `scripts/install.sh`: the plain script
+links the plugin into `~/.local/share/noctalia/plugins`, and Noctalia's local data dir
+outranks every source, so the link would shadow the source copy and updates would never apply.
 
 ```sh
+git clone https://github.com/gammons/noctalia-screensaver.git && cd noctalia-screensaver
+scripts/install.sh --renderer-only
 noctalia msg plugins source add gammons git https://github.com/gammons/noctalia-screensaver
 noctalia msg plugins enable gammons/noctalia-screensaver
 ```
