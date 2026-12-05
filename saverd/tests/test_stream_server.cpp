@@ -180,6 +180,29 @@ TEST_CASE("handshake then frame") {
   CHECK(f->words == std::vector<uint32_t>{2, id});
 }
 
+TEST_CASE("requestCount counts accepted REQUESTs") {
+  auto server = makeServer("reqcount");
+  REQUIRE(server != nullptr);
+  Peer p(*server);
+  CHECK(server->requestCount() == 0);
+  p.hello();
+  CHECK(server->requestCount() == 0);
+  p.request();
+  CHECK(server->requestCount() == 1);
+  auto px = pattern(4, 2, 3);
+  server->publish(px.data(), 4, 2);
+  p.request();
+  CHECK(server->requestCount() == 2);
+}
+
+TEST_CASE("requestCount ignores a rejected REQUEST") {
+  auto server = makeServer("reqcount-bad");
+  REQUIRE(server != nullptr);
+  Peer p(*server);
+  p.request(); // before HELLO: the client is dropped
+  CHECK(server->requestCount() == 0);
+}
+
 TEST_CASE("listen binds with 0600 and destructor unlinks") {
   std::filesystem::create_directories("/tmp/opencode");
   std::string path = "/tmp/opencode/saverd-test-listen.sock";

@@ -74,6 +74,7 @@ target_link_libraries(noctalia-saverd PRIVATE saverd_core)
 
 set(SAVERD_TEST_SOURCES
   tests/test_audio.cpp
+  tests/test_capture_gate.cpp
   tests/test_content.cpp
   tests/test_frame_ring.cpp
   tests/test_options.cpp
@@ -99,7 +100,7 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME integration_stream
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/stream_client.py
             $<TARGET_FILE:noctalia-saverd> ${CMAKE_CURRENT_SOURCE_DIR}/shaders/plasma.glsl)
-  set_tests_properties(integration_stream PROPERTIES TIMEOUT 40)
+  set_tests_properties(integration_stream PROPERTIES TIMEOUT 60)
 else()
   message(STATUS "Python3 not found - integration_stream test disabled")
 endif()

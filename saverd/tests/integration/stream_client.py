@@ -21,7 +21,7 @@ import threading
 import time
 
 WIDTH, HEIGHT = 320, 180
-OVERALL_TIMEOUT_S = 25
+OVERALL_TIMEOUT_S = 50
 
 MSG_BUFFER, MSG_FRAME = 1, 2
 HELLO = struct.pack("<II", 1, 1)
@@ -258,6 +258,92 @@ def run(binary, shader, tmp):
     check(line is not None and line.startswith("fatal args"), f"expected 'fatal args', got {line!r}")
     check(not os.path.exists(os.path.join(tmp, "bad.sock")), "bad-args run created a socket")
     print("ok: --size 3840x2160 exits 2 with fatal args")
+
+    run_capture_gating(binary, shader, tmp)
+
+
+def pw_node_count():
+    """Number of 'noctalia-saverd' PipeWire nodes, or None when PipeWire is unusable."""
+    try:
+        out = subprocess.run(["pw-cli", "ls", "Node"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if out.returncode != 0:
+        return None
+    return out.stdout.count('node.name = "noctalia-saverd"')
+
+
+def wait_node_count(expected, timeout):
+    deadline = time.monotonic() + timeout
+    while True:
+        n = pw_node_count()
+        if n == expected:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+
+
+def stays_node_count(expected, duration):
+    """True if the node count equals `expected` on every sample for `duration` seconds."""
+    deadline = time.monotonic() + duration
+    while True:
+        if pw_node_count() != expected:
+            return False
+        if time.monotonic() >= deadline:
+            return True
+        time.sleep(0.1)
+
+
+def run_capture_gating(binary, shader, tmp):
+    """The PipeWire node exists only while a client is connected AND requesting."""
+    baseline = pw_node_count()
+    if baseline is None:
+        print("skip: pw-cli unavailable, capture gating not checked")
+        return
+    sock_path = os.path.join(tmp, "audio.sock")
+    daemon = Saverd(binary, ["--only", shader, "--size", f"{WIDTH}x{HEIGHT}", "--socket", sock_path,
+                             "--audio", "system"], tmp, "audio")
+    ready = daemon.wait_for_line(lambda l: l.startswith(("ready ", "fatal ")), 10)
+    check(ready == f"ready {WIDTH}x{HEIGHT}", f"audio run: got {ready!r}\n{daemon.diagnostics()}")
+    if daemon.wait_for_line(lambda l: l.startswith("warn pipewire-unavailable"), 0.5):
+        print("skip: PipeWire unavailable to saverd, capture gating not checked")
+        return
+
+    check(stays_node_count(baseline, 0.5), "PipeWire node exists with no client connected")
+    client = Client(sock_path)
+    check(stays_node_count(baseline, 1.0), "PipeWire node exists after HELLO but before any REQUEST")
+
+    client.request()
+    client.next_frame()
+    check(wait_node_count(baseline + 1, 3), "PipeWire node did not appear after the first REQUEST")
+    print("ok: capture starts with the first REQUEST")
+
+    # Streaming keeps it alive for longer than the idle timeout.
+    end = time.monotonic() + 3
+    while time.monotonic() < end:
+        client.request()
+        client.next_frame()
+    check(pw_node_count() == baseline + 1, "PipeWire node vanished while REQUESTs were flowing")
+
+    # Screen off: still connected, no REQUESTs -> the node goes away within ~2 s + teardown.
+    check(wait_node_count(baseline, 4),
+          f"PipeWire node still present 4 s after the last REQUEST\n{daemon.diagnostics()}")
+    check(daemon.proc.poll() is None, "saverd exited while idle")
+    print("ok: capture stops while connected but idle")
+
+    # Screen on again: the next REQUEST restarts it.
+    client.request()
+    client.next_frame()
+    check(wait_node_count(baseline + 1, 3), "PipeWire node did not return after a new REQUEST")
+    print("ok: capture restarts on the next REQUEST")
+
+    client.close()
+    check(wait_node_count(baseline, 3), "PipeWire node still present after the client disconnected")
+    print("ok: capture stops when the client disconnects")
+
+    daemon.proc.send_signal(signal.SIGTERM)
+    check(daemon.wait_exit(5) == 0, f"audio run SIGTERM exit\n{daemon.diagnostics()}")
 
 
 def main():

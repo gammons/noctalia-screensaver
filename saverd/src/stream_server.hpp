@@ -22,6 +22,7 @@ public:
   bool wantsFrame() const; // any client has an outstanding REQUEST
   void publish(const uint8_t* rgba, uint32_t w, uint32_t h);
   size_t clientCount() const;
+  uint64_t requestCount() const { return requests_; } // valid REQUESTs received so far
 
   std::function<void(size_t)> onClientCountChanged;
 
@@ -57,4 +58,5 @@ private:
   std::vector<uint8_t> frame_;
   uint32_t frameW_ = 0, frameH_ = 0;
   uint64_t seq_ = 0;
+  uint64_t requests_ = 0;
 };

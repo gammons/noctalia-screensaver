@@ -144,6 +144,7 @@ void StreamServer::readMessage(int fd) {
     dropClient(fd);
     return;
   }
+  ++requests_;
   c.inflight = -1;
   if (seq_ > c.lastSentSeq) {
     if (!serve(c)) dropClient(fd);

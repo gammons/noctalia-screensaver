@@ -8,6 +8,7 @@
 #include <exception>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <random>
 #include <span>
 #include <string>
@@ -27,6 +28,7 @@
 #include <stb_image_write.h>
 
 #include "audio.hpp"
+#include "capture_gate.hpp"
 #include "content.hpp"
 #include "gpu.hpp"
 #include "options.hpp"
@@ -50,6 +52,9 @@ constexpr int kExitGpu = 3;
 constexpr int kExitOtherInstance = 4;
 
 using Clock = std::chrono::steady_clock;
+
+// Without a REQUEST for this long (screen off) the audio capture stops.
+constexpr auto kCaptureIdle = std::chrono::seconds(2);
 
 // Status lines are one line each: collapse any whitespace run (newlines in GL logs).
 std::string oneLine(std::string_view s) {
@@ -178,10 +183,14 @@ int serve(const Options& o, int signalFd) {
     return kExitRuntime;
   }
 
+  // Capture runs only while a client is connected and still requesting frames
+  // (the lock screen stops requesting while the screen is off).
   bool capturing = false;
-  server->onClientCountChanged = [&](size_t clients) {
+  CaptureGate gate(kCaptureIdle);
+  auto updateCapture = [&] {
     if (!capture) return;
-    if (clients > 0 && !capturing) {
+    const bool want = gate.update(server->clientCount(), server->requestCount(), Clock::now());
+    if (want && !capturing) {
       if (capture->start()) {
         capturing = true;
       } else {
@@ -189,7 +198,7 @@ int serve(const Options& o, int signalFd) {
         capture.reset();
         mixer = std::make_unique<AudioMixer>(o.seed, AudioMode::Synthetic);
       }
-    } else if (clients == 0 && capturing) {
+    } else if (!want && capturing) {
       capture->stop();
       capturing = false;
     }
@@ -207,16 +216,25 @@ int serve(const Options& o, int signalFd) {
   std::array<float, kAudioFrames * 2> realAudio{};
 
   for (;;) {
+    updateCapture(); // a client dropped while publishing
     std::vector<pollfd> fds;
     fds.push_back({signalFd, POLLIN, 0});
     for (int fd : server->pollFds()) fds.push_back({fd, POLLIN, 0});
 
+    // Wake for the next frame, and to stop an idle capture; block otherwise.
+    std::optional<Clock::duration> wait;
+    if (server->wantsFrame()) {
+      wait = Clock::duration::zero();
+      if (haveLast) wait = std::max(Clock::duration::zero(), lastRender + period - Clock::now());
+    }
+    if (capturing) {
+      if (auto idle = gate.timeUntilStop(Clock::now()))
+        wait = wait ? std::min(*wait, *idle) : *idle;
+    }
     timespec ts{};
     timespec* timeout = nullptr;
-    if (server->wantsFrame()) {
-      auto wait = Clock::duration::zero();
-      if (haveLast) wait = std::max(Clock::duration::zero(), lastRender + period - Clock::now());
-      auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(wait).count();
+    if (wait) {
+      auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(*wait).count();
       ts.tv_sec = static_cast<time_t>(ns / 1000000000);
       ts.tv_nsec = static_cast<long>(ns % 1000000000);
       timeout = &ts;
@@ -244,6 +262,7 @@ int serve(const Options& o, int signalFd) {
     for (size_t i = 1; i < fds.size(); ++i)
       if (fds[i].revents) server->onReadable(fds[i].fd);
 
+    updateCapture();
     if (!server->wantsFrame()) continue;
     const auto now = Clock::now();
     if (haveLast && now < lastRender + period) continue;
