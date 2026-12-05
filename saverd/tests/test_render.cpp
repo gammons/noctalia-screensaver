@@ -114,6 +114,54 @@ TEST_CASE("every bundled shader renders a living frame", "[render]") {
   }
 }
 
+// Angle-based shaders (atan) can leave a hard seam along the negative-x ray if a
+// term is not 2*pi-periodic; the tunnel once flipped between palette colours
+// there. The ray starts at the shader's centre (which may sway a few pixels), so
+// scan the row pairs around the horizontal centre line, left of centre. A seam
+// shows up as a colour (chromaticity) step along the whole row pair, which smooth
+// content, even with bright edges, does not produce.
+TEST_CASE("no hard seam left of centre in any bundled shader", "[render]") {
+  Rig rig;
+  REQUIRE_GPU(rig);
+
+  std::vector<fs::path> files;
+  for (auto& e : fs::directory_iterator(SAVERD_SOURCE_SHADER_DIR))
+    if (e.path().extension() == ".glsl") files.push_back(e.path());
+  std::sort(files.begin(), files.end());
+  REQUIRE(files.size() >= 6);
+
+  constexpr int kBand = 16;
+  constexpr double kMaxChromaStep = 0.022; // seamed tunnel: >= 0.028; all fixed shaders: <= 0.015
+  auto chroma = [](const uint8_t* p) { return (double(p[0]) - p[2]) / (double(p[0]) + p[1] + p[2]); };
+  auto bright = [](const uint8_t* p) { return int(p[0]) + p[1] + p[2] >= 30; };
+
+  for (auto& f : files) {
+    DYNAMIC_SECTION(f.filename().string()) {
+      ShaderSource src(testPalette());
+      std::string err;
+      REQUIRE(src.load(shaderItem(f), err));
+      for (double t : {3.0, 11.0, 22.4, 29.0}) { // 22.4 s: tunnel centre lies on the centre line
+        auto px = rig.frame(src, t);
+        double worst = 0;
+        for (int y = kH / 2 - kBand; y < kH / 2 + kBand; ++y) {
+          double sum = 0;
+          int n = 0;
+          for (int x = kW / 8; x < kW / 2 - kW / 16; ++x) {
+            const uint8_t* a = &px[(size_t(y) * kW + x) * 4];
+            const uint8_t* b = &px[(size_t(y + 1) * kW + x) * 4];
+            if (!bright(a) || !bright(b)) continue;
+            sum += std::abs(chroma(a) - chroma(b));
+            ++n;
+          }
+          if (n > 0) worst = std::max(worst, sum / n);
+        }
+        INFO(f.filename().string() << " t=" << t);
+        CHECK(worst < kMaxChromaStep);
+      }
+    }
+  }
+}
+
 TEST_CASE("brightness cap holds", "[render]") {
   Rig rig;
   REQUIRE_GPU(rig);

@@ -36,7 +36,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
   rings = pow(rings, 10.0);
 
   // colour flows slowly along the tunnel and around it
-  float hue = 0.5 + 0.5 * sin(travel * 0.35 + twist * 0.5);
+  float hue = 0.5 + 0.5 * sin(travel * 0.35 + twist);
   vec3 tint = mix(uPalette[0], uPalette[1], hue);
   tint = mix(tint, uPalette[2], smoothstep(0.6, 1.0, 0.5 + 0.5 * sin(travel * 0.17 - t * 0.05)) * 0.8);
 
