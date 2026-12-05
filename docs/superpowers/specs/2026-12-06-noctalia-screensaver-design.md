@@ -42,8 +42,9 @@ Success criteria:
   already ship desktop widgets that appear on the lock screen.
 - Plugins can read config (`noctalia.getSetting`) but cannot write it; idle
   timing stays in the user's Noctalia `[idle]` config.
-- The Arch official repos ship projectM 3.1.12 only; libprojectM 4 comes from
-  the AUR or a source build. No MilkDrop presets are installed by default.
+- Arch ships libprojectM 4 as `extra/libprojectm` (4.1.8); the separate
+  `projectm` package is the old 3.x app. No MilkDrop presets are installed by
+  default.
 
 ## Approach
 
@@ -232,7 +233,8 @@ Idle timing and widget placement deliberately stay in Noctalia's own config.
   folder of `.milk` files works, and documents `preset_dir`.
   `scripts/fetch-presets.sh` shallow-clones the pack into the default
   `preset_dir`.
-- **libprojectM 4 is a user-installed dependency** (AUR or source build),
+- **libprojectM 4 is a user-installed dependency** (`pacman -S libprojectm`
+  on Arch, or a source build elsewhere),
   documented in the README. Without it saverd builds shaders-only.
 - **Bundled shaders:** 6–8 shaders that look good without audio (e.g.
   plasma, aurora, flow field, Voronoi glass, starfield, tunnel). Only
