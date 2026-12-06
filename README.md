@@ -146,7 +146,8 @@ keys"), then:
 
 Set the **Play** setting to "Favorites only" to rotate just your favorites (with none, everything
 plays and you are told once). Hidden items never play; the `unhide-all` IPC event brings them
-back. Every lock and every preview starts on a new item. The lists live in
+back. A lock or preview that starts after the screensaver has been idle for at least 10 s
+begins on a new item. The lists live in
 `~/.local/state/noctalia/plugins/data/gammons/noctalia-screensaver/library.json`. Everything
 else, including IPC events for keybinds (`favorite`, `hide`, `prev`, `unhide-all`), is in the
 [plugin docs](noctalia-screensaver/README.md#favorites-hidden-items-and-audition-mode).

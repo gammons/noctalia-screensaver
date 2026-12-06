@@ -209,7 +209,7 @@ All commands go through `noctalia msg plugin gammons/noctalia-screensaver:daemon
 | `preview show` | Full-screen preview overlay on the focused output (audition visuals without locking) |
 | `preview hide` | Hide the preview (Esc also closes it; clicks do not) |
 | `next` | Skip to the next preset or shader (takes effect at the next lock or preview when nothing is connected) |
-| `prev` | Go back to the previously shown item (the last 20 are remembered; hidden ones are skipped) |
+| `prev` | Go back to the previously shown item (the last 20 are remembered; entries that are no longer in the pool, such as hidden items, or non-favorites with `play = favorites`, are skipped; does nothing at the start of the history) |
 | `favorite` | Toggle the current item as a favorite |
 | `hide` | Hide the current item: it never plays again and the next one starts |
 | `unhide-all` | Make every hidden item playable again |
@@ -309,7 +309,9 @@ applies to the lock screen and the preview alike:
 
 Hidden items never play in either mode. Changing `play` restarts the renderer; favoriting,
 hiding and `unhide-all` take effect immediately. If you hide everything, nothing is playable:
-the bar widget and tile show the error state and the screen is black until you run `unhide-all`.
+the visuals are black, the bar widget and tile show the error state, and you get an error
+notification (once per such period; it ends when an item plays again, for example after
+`unhide-all`).
 
 ### New item on every lock and preview
 
@@ -326,7 +328,8 @@ noctalia msg plugin gammons/noctalia-screensaver:daemon all unhide-all
 ```
 
 to make every hidden item playable again, or remove single entries from the `hidden` list in
-[`library.json`](#libraryjson). Favorites are toggled: press `F` on a favorite to remove it.
+[`library.json`](#libraryjson) and reload the plugin afterwards. Favorites are toggled: press
+`F` on a favorite to remove it.
 
 ### library.json
 
@@ -343,7 +346,8 @@ survive restarts, reinstalls and plugin updates. The plugin writes it (atomicall
 }
 ```
 
-Item keys are stable identities:
+Item keys are paths relative to the folder that was scanned, so they survive restarts and
+updates:
 
 | Item | Key |
 |---|---|
@@ -353,16 +357,19 @@ Item keys are stable identities:
 
 The renderer prints the current key as an `itemkey` status line and in the second line of the
 `current` file, which is the easiest way to copy one. Keys for files that no longer exist stay
-in the file but are ignored. An item in both lists counts as hidden. Moving or renaming a
-preset or the preset folder changes its key, so its favorite or hidden mark no longer applies.
+in the file but are ignored. An item in both lists counts as hidden. Moving or renaming the
+`preset_dir` folder itself keeps the keys as long as the layout below it is unchanged; moving
+or renaming a preset file, or a subfolder inside `preset_dir`, changes its key, so its
+favorite or hidden mark no longer applies. The same goes for `shader_dir`.
 
-You can edit the file by hand. Keep `"version": 1` and make `favorites` and `hidden` arrays of
-strings; anything else makes the file invalid. An invalid file is ignored (nothing is
-favorited or hidden), you get a notification, and the next change you make in the plugin first
-renames the bad file to `library.json.bad-<time>`, so you can recover your edits. The plugin
-reads the file only when it starts, and its next save overwrites hand edits made in between, so
-after editing reload the plugin (`noctalia msg plugins disable gammons/noctalia-screensaver`,
-then `enable`).
+You can edit the file by hand. It is invalid if it is not a JSON object, if `version` is not
+1, or if `favorites` or `hidden` is present but not an array of strings; a missing list counts
+as empty, and extra fields are ignored (and dropped the next time the plugin saves). An
+invalid file is ignored (nothing is favorited or hidden), you get a notification, and the next
+change you make in the plugin first renames the bad file to `library.json.bad-<time>`, so you
+can recover your edits. The plugin reads the file only when it starts, and its next save
+overwrites hand edits made in between, so after editing reload the plugin
+(`noctalia msg plugins disable gammons/noctalia-screensaver`, then `enable`).
 
 The bar widget's tooltip ends with ♥ when the current item is a favorite.
 
@@ -406,13 +413,15 @@ Preview a shader quickly with `preview show` and `next`, or render frames to dis
 noctalia-saverd --only my.glsl --size 1280x720 --dump-frames 30 --out /tmp/frames
 ```
 
+Items played with `--only` bypass favorites and hidden items.
+
 ## Troubleshooting
 
 Logs: the plugin relays the renderer's `warn` and `fatal` status lines, `ready`, and any
-output it cannot parse to the Noctalia log. Per-item `item` and `itemkey` status lines
-(the current preset or shader and its library key) are not logged. If Noctalia runs as a systemd user service, use
-`journalctl --user -u noctalia -f`; otherwise look wherever your session starts Noctalia logs
-to. Lines start with `saverd:`. Some warnings also raise a notification, as noted below.
+output it cannot parse to the Noctalia log. Per-item `item` and `itemkey` status lines (the
+current preset or shader and its library key) are not logged. If Noctalia runs as a systemd
+user service, use `journalctl --user -u noctalia -f`; otherwise look wherever your session
+starts Noctalia logs to. Lines start with `saverd:`. Some warnings also raise a notification, as noted below.
 
 | Status | Meaning and fix |
 |---|---|
@@ -420,7 +429,7 @@ to. Lines start with `saverd:`. Some warnings also raise a notification, as note
 | `warn no-projectm` | Built without libprojectM, or projectM failed to initialise. Install libprojectm 4 and rebuild with `scripts/install.sh`. Notifies once. |
 | `warn pipewire-unavailable` | Cannot open the audio monitor stream. The synthetic signal is used. Check that PipeWire is running. Notifies once. |
 | `warn item-failed <name>` | A preset or shader failed to load or compile and was skipped for this run. Log only. |
-| `warn item-failed all` | Every preset and shader failed, so the screen is black. The bar widget and tile show the error state ("no playable presets or shaders") and you get an error notification; the renderer keeps running. Likely causes: the binary was built with a different install prefix so the bundled shaders are not found (rebuild with `scripts/install.sh`), or `mode = milkdrop` with an empty `preset_dir` and no `shader_dir` shaders. Fix it, then restart the renderer (`pkill noctalia-saverd`). |
+| `warn item-failed all` | Every preset and shader failed, so the screen is black. The bar widget and tile show the error state ("no playable presets or shaders") and you get an error notification; the renderer keeps running. Likely causes: the binary was built with a different install prefix so the bundled shaders are not found (rebuild with `scripts/install.sh`), or `mode = milkdrop` with an empty `preset_dir` and no `shader_dir` shaders, or every item is hidden (run `unhide-all`; the error state clears as soon as an item plays, and a later empty period is reported again). Fix it, then restart the renderer (`pkill noctalia-saverd`) if it does not recover by itself. |
 | `warn no-favorites` | `play = favorites`, but none of your favorites can play. Everything that is not hidden plays instead. Favorite something with `F` in the preview, or set `play` back to `all`. Notifies once. |
 | `warn library-invalid <detail>` | `library.json` could not be read or has the wrong shape (see [library.json](#libraryjson)), so nothing is favorited or hidden. Log only; the plugin's own check notifies. Fix the file or delete it. |
 | `itemkey <key>` | Not a problem: printed after every `item` line with the item's library key. Copy it into `library.json`. Not logged by the plugin. |
