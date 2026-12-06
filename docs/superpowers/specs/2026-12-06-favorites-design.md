@@ -1,7 +1,7 @@
 # Favorites, hide, and audition mode — Design
 
 Date: 2026-12-06
-Status: Draft, pending user review
+Status: Approved
 Extends: `docs/superpowers/specs/2026-12-06-noctalia-screensaver-design.md`
 
 ## Goal
