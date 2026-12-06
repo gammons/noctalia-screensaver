@@ -146,7 +146,7 @@ void StreamServer::readMessage(int fd) {
   }
   ++requests_;
   c.inflight = -1;
-  if (seq_ > c.lastSentSeq) {
+  if (seq_ > c.lastSentSeq && seq_ > staleSeq_) {
     if (!serve(c)) dropClient(fd);
   } else {
     c.outstanding = true;

@@ -489,10 +489,11 @@ TEST_CASE("saver pool change removing current switches item", "[saver]") {
   saver.poolChanged(removed);
   saver.renderFrame(1.0, audio);
   CHECK(saver.currentItem()->name() == "aurora"); // fading out
-  const uint8_t* px = saver.renderFrame(2.0, audio);
+  const double atSwitch = meanLuma(saver.renderFrame(2.0, audio));
   CHECK(saver.currentItem()->name() == "plasma");
-  CHECK(meanLuma(px) >= 0.0);
-  CHECK(meanLuma(saver.renderFrame(3.0, audio)) > 0.005);
+  const double settled = meanLuma(saver.renderFrame(3.0, audio));
+  CHECK(settled > 0.005);
+  CHECK(atSwitch < settled * 0.8); // the new item is still fading in
 
   // Keeping the current item changes nothing.
   const bool kept = rotation.setItems({shaderItem(bundled("plasma.glsl")), shaderItem(bundled("aurora.glsl"))});

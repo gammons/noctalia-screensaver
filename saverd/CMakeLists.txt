@@ -91,6 +91,7 @@ set(SAVERD_TEST_SOURCES
   tests/test_protocol.cpp
   tests/test_render.cpp
   tests/test_saver.cpp
+  tests/test_session_gap.cpp
   tests/test_stream_server.cpp
 )
 

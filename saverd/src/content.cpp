@@ -150,7 +150,12 @@ bool Rotation::setItems(std::vector<Item> items) {
   if (hadCurrent) {
     if (const Item* still = find(curKey)) {
       cur_ = *still;
-      poolFor(cur_->kind).last = cur_->path;
+      Pool& cp = poolFor(cur_->kind);
+      cp.last = cur_->path;
+      // A cursor restored onto the current item (the pool shrank and grew back)
+      // would replay it on the next advance.
+      if (cp.next < cp.items.size() && cp.items[cp.next].path == cur_->path)
+        cp.next = (cp.next + 1) % cp.items.size();
       return false;
     }
     pools_[curPool].next = lowerBound(pools_[curPool], curPath);

@@ -529,6 +529,18 @@ TEST_CASE("setItems does not repeat the current item first in a shuffle", "[cont
   }
 }
 
+TEST_CASE("ordered setItems never replays the current item", "[content]") {
+  auto items = makeItems(Item::Kind::Milkdrop, "m", 2);
+  Rotation r(items, false, 1);
+  r.advance();
+  REQUIRE(r.current().name() == "m101");
+  CHECK_FALSE(r.setItems({items[1]}));
+  CHECK_FALSE(r.setItems(items));
+  CHECK(r.current().name() == "m101");
+  CHECK(r.advance().name() == "m100");
+  CHECK(r.advance().name() == "m101");
+}
+
 TEST_CASE("setItems from and to empty", "[content]") {
   Rotation r({}, true, 1);
   CHECK(r.setItems(makeItems(Item::Kind::Milkdrop, "m", 2)));

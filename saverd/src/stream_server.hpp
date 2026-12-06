@@ -21,6 +21,9 @@ public:
   void onReadable(int fd); // accept or read one message; protocol errors close that client
   bool wantsFrame() const; // any client has an outstanding REQUEST
   void publish(const uint8_t* rgba, uint32_t w, uint32_t h);
+  // The cached frame is stale: a REQUEST is no longer answered from it, only by a
+  // later publish(). Applies to every client, including ones that connect afterwards.
+  void invalidateFrame() { staleSeq_ = seq_; }
   size_t clientCount() const;
   uint64_t requestCount() const { return requests_; } // valid REQUESTs received so far
 
@@ -58,5 +61,6 @@ private:
   std::vector<uint8_t> frame_;
   uint32_t frameW_ = 0, frameH_ = 0;
   uint64_t seq_ = 0;
+  uint64_t staleSeq_ = 0; // frames up to this sequence number are never served from the cache
   uint64_t requests_ = 0;
 };

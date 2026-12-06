@@ -464,3 +464,43 @@ TEST_CASE("onClientCountChanged fires 1 then 0") {
   }
   CHECK(seen == std::vector<size_t>{1, 0});
 }
+
+TEST_CASE("invalidateFrame makes a fresh REQUEST wait for the next publish") {
+  auto server = makeServer("inval");
+  REQUIRE(server != nullptr);
+  auto stale = pattern(4, 2, 9);
+  auto fresh = pattern(4, 2, 77);
+  server->publish(stale.data(), 4, 2);
+  server->invalidateFrame();
+
+  Peer p(*server);
+  p.hello();
+  p.request();
+  CHECK(p.nothingPending()); // the cached frame is not sent
+  CHECK(server->wantsFrame());
+
+  server->publish(fresh.data(), 4, 2);
+  int id = p.readFrame();
+  REQUIRE(id >= 0);
+  Mapped map(p.buffers[id], 32);
+  CHECK(map.bytes() == fresh);
+  CHECK_FALSE(server->wantsFrame());
+}
+
+TEST_CASE("frames published after invalidateFrame are served immediately again") {
+  auto server = makeServer("inval-after");
+  REQUIRE(server != nullptr);
+  auto a = pattern(4, 2, 1);
+  auto b = pattern(4, 2, 2);
+  server->publish(a.data(), 4, 2);
+  server->invalidateFrame();
+  server->publish(b.data(), 4, 2);
+
+  Peer p(*server);
+  p.hello();
+  p.request();
+  int id = p.readFrame();
+  REQUIRE(id >= 0);
+  Mapped map(p.buffers[id], 32);
+  CHECK(map.bytes() == b);
+}

@@ -35,6 +35,7 @@
 #include "options.hpp"
 #include "pipewire_capture.hpp"
 #include "saver.hpp"
+#include "session_gap.hpp"
 #include "shader_source.hpp"
 #include "source.hpp"
 #include "status.hpp"
@@ -246,7 +247,7 @@ int serve(const Options& o, int signalFd) {
   // A REQUEST after a long pause (the lock screen was away) starts a new item.
   // Wall time between REQUEST arrivals, across all clients; the first REQUEST
   // after startup never counts (the first item was just loaded).
-  std::optional<Clock::time_point> lastRequestAt;
+  SessionGap sessionGap(kNewSessionGap);
   uint64_t seenRequests = 0;
   bool newSession = false;
 
@@ -282,6 +283,7 @@ int serve(const Options& o, int signalFd) {
       return kExitRuntime;
     }
 
+    const auto woke = Clock::now();
     bool quit = false;
     if (fds[0].revents & POLLIN) {
       signalfd_siginfo si;
@@ -299,14 +301,15 @@ int serve(const Options& o, int signalFd) {
     }
     if (quit) return 0;
 
+    // A REQUEST that opens a new session must not be answered from the cached
+    // frame (it still shows the previous item): make it wait for a fresh render.
+    if (newSession || sessionGap.gapElapsed(woke)) server->invalidateFrame();
     for (size_t i = 1; i < fds.size(); ++i)
       if (fds[i].revents) server->onReadable(fds[i].fd);
 
     if (server->requestCount() != seenRequests) {
       seenRequests = server->requestCount();
-      const auto arrived = Clock::now();
-      if (lastRequestAt && arrived - *lastRequestAt >= kNewSessionGap) newSession = true;
-      lastRequestAt = arrived;
+      if (sessionGap.onRequest(woke)) newSession = true;
     }
 
     updateCapture();
@@ -334,6 +337,18 @@ int serve(const Options& o, int signalFd) {
 } // namespace
 
 int main(int argc, char** argv) {
+  // Block the signals before anything else (and before any thread - PipeWire,
+  // Mesa - exists), so a SIGHUP during startup cannot kill the daemon and every
+  // thread inherits the mask: only the signalfd sees them.
+  sigset_t mask, startupMask;
+  sigemptyset(&mask);
+  sigaddset(&mask, SIGUSR1);
+  sigaddset(&mask, SIGUSR2);
+  sigaddset(&mask, SIGHUP);
+  sigaddset(&mask, SIGTERM);
+  sigaddset(&mask, SIGINT);
+  ::sigprocmask(SIG_BLOCK, &mask, &startupMask);
+
   ::umask(077);
   ::signal(SIGPIPE, SIG_IGN);
 
@@ -352,18 +367,11 @@ int main(int argc, char** argv) {
   }
 
   try {
-    if (o.dumpFrames > 0) return dumpFrames(o);
+    if (o.dumpFrames > 0) {
+      ::sigprocmask(SIG_SETMASK, &startupMask, nullptr); // no signalfd here: keep Ctrl-C working
+      return dumpFrames(o);
+    }
 
-    // Block the signals before any thread (PipeWire, Mesa) exists, so they all
-    // inherit the mask and only the signalfd sees them.
-    sigset_t mask;
-    sigemptyset(&mask);
-    sigaddset(&mask, SIGUSR1);
-    sigaddset(&mask, SIGUSR2);
-    sigaddset(&mask, SIGHUP);
-    sigaddset(&mask, SIGTERM);
-    sigaddset(&mask, SIGINT);
-    ::sigprocmask(SIG_BLOCK, &mask, nullptr);
     FdGuard signalFd;
     signalFd.fd = ::signalfd(-1, &mask, SFD_NONBLOCK | SFD_CLOEXEC);
     if (signalFd.fd < 0) {

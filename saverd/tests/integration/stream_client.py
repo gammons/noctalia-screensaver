@@ -307,6 +307,10 @@ def check_current(directory, expected):
         time.sleep(0.05)
 
 
+def mean_rgb(px):
+    return (sum(px[0::4]) + sum(px[1::4]) + sum(px[2::4])) / (3 * (len(px) // 4))
+
+
 def write_library(path, favorites, hidden):
     tmp_path = path + ".tmp"
     with open(tmp_path, "w") as f:
@@ -376,17 +380,25 @@ def run_library(binary, shader, tmp):
     check_current(lib_dir, f"plasma\n{plasma}\n")
     print("ok: SIGUSR1 then SIGUSR2 returns to the earlier item")
 
-    # A REQUEST after a pause of at least 10 s starts a new item.
+    # A REQUEST after a pause of at least 10 s starts a new item. A fresh connection
+    # (as the lock screen opens one) must see it fade in from black, never one
+    # frame of the previous item.
     pump_for(daemon, client, 1.5)
+    client.request()
+    steady = mean_rgb(client.pixels(client.next_frame()))
+    check(steady > 8, f"steady-state frame is too dark to tell a fade-in from it: {steady}")
     seen = len(itemkeys(daemon))
+    client.close()
     time.sleep(11)
     mark = len(daemon.lines)
+    client = Client(sock_path)
     client.request()
-    client.next_frame()
+    first_px = mean_rgb(client.pixels(client.next_frame()))
+    check(first_px < steady * 0.3, f"first frame of the new session is not dark: {first_px} (steady {steady})")
     key_line = pump_for_line(daemon, client, mark, lambda l: l.startswith("itemkey "), 3, "itemkey after the pause")
     check(len(itemkeys(daemon)) == seen + 1, "more than one new item after the pause")
     check(key_line != f"itemkey {plasma}", f"new session kept the same item: {key_line!r}")
-    print("ok: a REQUEST after an 11 s pause starts a new item")
+    print("ok: a new connection after an 11 s pause starts a new item, fading in from black")
 
     daemon.proc.send_signal(signal.SIGTERM)
     check(daemon.wait_exit(5) == 0, f"library run SIGTERM exit\n{daemon.diagnostics()}")
