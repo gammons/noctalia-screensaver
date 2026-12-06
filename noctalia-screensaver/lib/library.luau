@@ -18,11 +18,16 @@ local function setOf(list)
     return nil
   end
   local set = {}
+  local count = 0
   for k, v in pairs(list) do
     if type(k) ~= "number" or type(v) ~= "string" then
       return nil
     end
     set[v] = true
+    count += 1
+  end
+  if count ~= #list then
+    return nil
   end
   return set
 end
@@ -53,6 +58,10 @@ function M.load()
   if type(data) ~= "table" then
     lib.corrupt = true
     return lib, "library.json is not a JSON object: " .. tostring(decodeErr)
+  end
+  if data.version ~= VERSION then
+    lib.corrupt = true
+    return lib, "library.json: version must be " .. tostring(VERSION)
   end
   local favorites = setOf(data.favorites)
   local hidden = setOf(data.hidden)
