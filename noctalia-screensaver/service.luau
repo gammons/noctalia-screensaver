@@ -123,6 +123,9 @@ local function onLine(line)
     end
   end
   if status.kind == "item" then
+    -- An item playing again ends an empty period (setHealth("ok") above), so the
+    -- next one is reported too.
+    emptyReported = false
     -- saverd prints the item's key on the next line; publish once it arrives.
     currentKind = status.code
     currentName = status.rest or ""
@@ -240,9 +243,10 @@ local function currentItem()
   if type(item) == "table" and type(item.name) == "string" and item.name ~= "" then
     return item.name
   end
+  -- The file holds the name on its first line and the library key on the second.
   local raw = noctalia.readFile(noctalia.pluginDataDir() .. "/current")
   if raw ~= nil then
-    raw = noctalia.string.trim(raw)
+    raw = noctalia.string.trim((raw:match("^[^\n]*")))
     if raw ~= "" then
       return raw
     end
