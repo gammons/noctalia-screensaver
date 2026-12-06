@@ -182,6 +182,7 @@ setting (or the theme colors) restarts the renderer.
 | Key | Default | Meaning |
 |---|---|---|
 | `mode` | `mixed` | `milkdrop`, `shaders` or `mixed` (rotate both; shaders about a third of the time) |
+| `play` | `all` | `all`, or `favorites` to rotate only the items you marked (see [Favorites](#favorites-and-hidden-items)); hidden items never play |
 | `preset_dir` | `~/.local/share/noctalia-screensaver/presets` | Folder searched recursively for `.milk` presets |
 | `shader_dir` | `""` | Extra folder of `.glsl` shaders, added to the bundled ones |
 | `preset_duration` | `60` | Seconds per item (10–3600) |
@@ -208,9 +209,28 @@ All commands go through `noctalia msg plugin gammons/noctalia-screensaver:daemon
 | `preview show` | Full-screen preview overlay on the focused output (audition visuals without locking) |
 | `preview hide` | Hide the preview; any key or click also dismisses it |
 | `next` | Skip to the next preset or shader (takes effect at the next lock or preview when nothing is connected) |
+| `prev` | Go back to the previously shown item (hidden items are skipped) |
+| `favorite` | Toggle the current item as a favorite |
+| `hide` | Hide the current item: it never plays again and the next one starts |
+| `unhide-all` | Make every hidden item playable again |
 | `info` | Notify with the current item's name (also written to `<plugin data dir>/current`) |
 
 The plugin data dir is `~/.local/state/noctalia/plugins/data/gammons/noctalia-screensaver`.
+
+### Favorites and hidden items
+
+`favorite` and `hide` act on the item currently showing and are saved in
+`<plugin data dir>/library.json`, which the plugin writes and `noctalia-saverd` reads:
+
+```json
+{ "version": 1, "favorites": ["milkdrop:Fractal/foo.milk"], "hidden": ["shader:bundled/plasma.glsl"] }
+```
+
+Items are identified by their path relative to the preset or shader folder. Set `play` to
+`favorites` to rotate only the favorites; with none (or none playable) everything that is not
+hidden plays and a notification says so. An item in both lists counts as hidden. If the file
+cannot be parsed, the plugin notifies, ignores it, and keeps a copy as `library.json.bad-<time>`
+the next time it saves. The bar tooltip shows ` ♥` for a favorite.
 Example binding for sway:
 
 ```

@@ -9,7 +9,7 @@
 
 id = "gammons/noctalia-screensaver"
 name = "Screensaver"
-version = "0.2.0"
+version = "0.3.0"
 plugin_api = 50
 author = "gammons"
 license = "MIT"
@@ -28,6 +28,17 @@ options = [
   { value = "mixed", label_key = "settings.mode.options.mixed" },
   { value = "milkdrop", label_key = "settings.mode.options.milkdrop" },
   { value = "shaders", label_key = "settings.mode.options.shaders" },
+]
+
+[[setting]]
+key = "play"
+type = "select"
+label_key = "settings.play.label"
+description_key = "settings.play.description"
+default = "all"
+options = [
+  { value = "all", label_key = "settings.play.options.all" },
+  { value = "favorites", label_key = "settings.play.options.favorites" },
 ]
 
 [[setting]]

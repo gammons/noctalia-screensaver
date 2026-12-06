@@ -9,6 +9,14 @@
         "shaders": "GLSL shaders"
       }
     },
+    "play": {
+      "label": "Play",
+      "description": "Rotate through everything, or only the items you marked as favorites. Hidden items never play.",
+      "options": {
+        "all": "All",
+        "favorites": "Favorites only"
+      }
+    },
     "preset_dir": {
       "label": "MilkDrop preset folder",
       "description": "Folder searched recursively for .milk presets."
@@ -105,6 +113,23 @@
     "idle_locked_order": "Screen-off while locked ({locked} s) is not after the lock timeout ({lock} s), so the visuals would never be seen. See the plugin README.",
     "idle_order": "Screen-off ({screen_off} s) fires before the lock timeout ({lock} s) is reached. See the plugin README.",
     "current_item": "Now showing: {item}",
-    "unknown_item": "No item is showing yet."
+    "unknown_item": "No item is showing yet.",
+    "no_favorites": "No favorites yet — playing everything.",
+    "library_invalid": "library.json could not be read ({detail}). A copy is kept when the next change is saved.",
+    "library_save_failed": "Could not save library.json: {detail}",
+    "unhidden": {
+      "one": "Restored {count} hidden item.",
+      "other": "Restored {count} hidden items."
+    },
+    "unhidden_none": "No hidden items to restore."
+  },
+  "flash": {
+    "no_item": "No item yet",
+    "favorited": "Favorited",
+    "unfavorited": "Unfavorited",
+    "hidden": "Hidden",
+    "bad_utf8_favorite": "Can't favorite this item (file name isn't UTF-8)",
+    "bad_utf8_hide": "Can't hide this item (file name isn't UTF-8)",
+    "save_failed": "Couldn't save"
   }
 }

@@ -2,6 +2,8 @@
 -- Helpers shared by the entries: paths, saverd argv, shell quoting, status parsing,
 -- and the command/health conventions of the shared state.
 
+local library = require("./library.luau")
+
 local M = {}
 
 local PALETTE_ROLES = { "primary", "secondary", "tertiary", "surface" }
@@ -73,6 +75,8 @@ function M.buildArgv(binary, cfg, palette)
     "--max-fps", tostring(math.floor(cfg.max_fps)),
     "--max-brightness", (string.format("%.2f", cfg.max_brightness):gsub("0+$", ""):gsub("%.$", "")),
     "--audio", tostring(cfg.audio),
+    "--play", tostring(cfg.play),
+    "--library", library.path(),
     "--socket", M.socketPath(),
   }
   for _, v in ipairs(extra) do
@@ -85,13 +89,18 @@ function M.buildArgv(binary, cfg, palette)
   return argv
 end
 
-local STATUS_KINDS = { ready = true, item = true, warn = true, fatal = true }
+local STATUS_KINDS = { ready = true, item = true, itemkey = true, warn = true, fatal = true }
 
 -- "<kind> <code> <rest...>": code is the second token (WxH for ready, the item
--- type for item, the warn/fatal code), rest is everything after it.
+-- type for item, the warn/fatal code), rest is everything after it. An itemkey
+-- line carries the key verbatim in rest (keys may contain spaces).
 function M.parseStatus(line)
   if type(line) ~= "string" then
     return nil
+  end
+  local key = line:match("^itemkey (.+)$")
+  if key ~= nil then
+    return { kind = "itemkey", rest = key }
   end
   local kind, code, rest = line:match("^(%a+)%s+(%S+)%s*(.-)%s*$")
   if kind == nil then

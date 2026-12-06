@@ -3,6 +3,7 @@
 -- backoff when it dies, and answers `noctalia msg plugin ...:daemon` commands.
 
 local config = require("./lib/config.luau")
+local library = require("./lib/library.luau")
 
 local TITLE = noctalia.tr("notify.title")
 local UPDATE_MS = 2000
@@ -12,7 +13,7 @@ local CRASH_WINDOW_MS = 120000
 local MAX_CRASHES = 5
 local BACKOFF_SEC = { 1, 2, 4, 8, 16, 30 }
 local SETTING_KEYS = {
-  "mode", "preset_dir", "shader_dir", "preset_duration", "shuffle",
+  "mode", "play", "preset_dir", "shader_dir", "preset_duration", "shuffle",
   "render_resolution", "max_fps", "max_brightness", "audio", "use_theme_colors",
   "saverd_path",
 }
@@ -50,6 +51,47 @@ local function warnOnce(code, key, subst)
   noctalia.notify(TITLE, noctalia.tr(key, subst))
 end
 
+local lib, libraryError = library.load()
+local currentKind = nil
+local currentName = nil
+local currentKey = nil
+local badKeysLogged = {}
+
+-- The item survives a service reload through the shared state.
+local previousItem = noctalia.state.get("saver.item")
+if type(previousItem) == "table" and type(previousItem.key) == "string" and previousItem.key ~= "" then
+  currentKind = previousItem.kind
+  currentName = previousItem.name
+  currentKey = previousItem.key
+end
+
+local function publishLibrary()
+  local favorites, hidden = library.counts(lib)
+  noctalia.state.set("saver.library", { favorites = favorites, hidden = hidden })
+end
+
+local function publishItem()
+  if currentName == nil then
+    return
+  end
+  noctalia.state.set("saver.item", {
+    kind = currentKind,
+    name = currentName,
+    key = currentKey or "",
+    favorite = currentKey ~= nil and library.isFavorite(lib, currentKey),
+  })
+end
+
+local function flash(key)
+  noctalia.state.set("saver.flash", { text = noctalia.tr(key), n = nowMs() })
+end
+
+publishLibrary()
+if libraryError ~= nil then
+  noctalia.log("library: " .. libraryError)
+  noctalia.notifyError(TITLE, noctalia.tr("notify.library_invalid", { detail = libraryError }))
+end
+
 local health = nil
 
 local function setHealth(value, detailKey, subst)
@@ -81,10 +123,20 @@ local function onLine(line)
     end
   end
   if status.kind == "item" then
-    noctalia.state.set("saver.item", { kind = status.code, name = status.rest or "" })
+    -- saverd prints the item's key on the next line; publish once it arrives.
+    currentKind = status.code
+    currentName = status.rest or ""
+    currentKey = nil
+  elseif status.kind == "itemkey" then
+    if status.rest ~= nil and currentName ~= nil then
+      currentKey = status.rest
+      publishItem()
+    end
   elseif status.kind == "warn" then
     noctalia.log("saverd: " .. line)
-    if status.code == "no-presets" then
+    if status.code == "no-favorites" then
+      warnOnce(status.code, "notify.no_favorites")
+    elseif status.code == "no-presets" then
       warnOnce(status.code, "notify.no_presets")
     elseif status.code == "no-projectm" then
       warnOnce(status.code, "notify.no_projectm")
@@ -125,6 +177,7 @@ local function launch()
   end
   startingUntil = nowMs() + START_GRACE_MS
   emptyReported = false
+  warned["no-favorites"] = nil
   setHealth("starting", "health.starting")
   if not noctalia.runStream("exec " .. table.concat(quoted, " "), onLine) then
     fatal = true
@@ -211,8 +264,79 @@ local function hidePreview()
   noctalia.layer.hide("preview")
 end
 
+local function signalSaver(signal)
+  noctalia.runAsync({ "pkill", "-" .. signal, "-f", "noctalia-saverd.*" .. escapeRegex(socketPath) })
+end
+
 local function nextItem()
-  noctalia.runAsync({ "pkill", "-USR1", "-f", "noctalia-saverd.*" .. escapeRegex(socketPath) })
+  signalSaver("USR1")
+end
+
+-- Writes the library and tells saverd to reload it. The change applies on the
+-- next start when saverd is not running.
+local function commitLibrary()
+  local ok, err = library.save(lib)
+  publishLibrary()
+  publishItem()
+  if not ok then
+    noctalia.log("library: " .. tostring(err))
+    noctalia.notifyError(TITLE, noctalia.tr("notify.library_save_failed", { detail = tostring(err) }))
+    flash("flash.save_failed")
+    return false
+  end
+  signalSaver("HUP")
+  return true
+end
+
+-- The current key, or nil after flashing why the command cannot act on it.
+local function actionableKey(badUtf8Message)
+  if currentKey == nil then
+    flash("flash.no_item")
+    return nil
+  end
+  if utf8.len(currentKey) == nil then
+    if not badKeysLogged[currentKey] then
+      badKeysLogged[currentKey] = true
+      noctalia.log("library: item key is not valid UTF-8, not stored: " .. currentKey)
+    end
+    flash(badUtf8Message)
+    return nil
+  end
+  return currentKey
+end
+
+local function favoriteItem()
+  local key = actionableKey("flash.bad_utf8_favorite")
+  if key == nil then
+    return
+  end
+  local favorite = library.toggleFavorite(lib, key)
+  if commitLibrary() then
+    flash(favorite and "flash.favorited" or "flash.unfavorited")
+  end
+end
+
+local function hideItem()
+  local key = actionableKey("flash.bad_utf8_hide")
+  if key == nil then
+    return
+  end
+  library.hide(lib, key)
+  if commitLibrary() then
+    flash("flash.hidden")
+  end
+end
+
+local function unhideAll()
+  local _, hidden = library.counts(lib)
+  if hidden == 0 then
+    noctalia.notify(TITLE, noctalia.tr("notify.unhidden_none"))
+    return
+  end
+  library.unhideAll(lib)
+  if commitLibrary() then
+    noctalia.notify(TITLE, noctalia.trp("notify.unhidden", hidden))
+  end
 end
 
 -- The preview layer reports its own dismissal (click or key) through this key.
@@ -233,6 +357,14 @@ local function runCommand(op)
     end
   elseif op == "next" then
     nextItem()
+  elseif op == "prev" then
+    signalSaver("USR2")
+  elseif op == "favorite" then
+    favoriteItem()
+  elseif op == "hide" then
+    hideItem()
+  elseif op == "unhide-all" then
+    unhideAll()
   end
 end
 
@@ -252,8 +384,8 @@ noctalia.state.watch("saver.cmd", function(cmd)
 end)
 
 function onIpc(event, payload)
-  if event == "next" then
-    nextItem()
+  if event == "next" or event == "prev" or event == "favorite" or event == "hide" or event == "unhide-all" then
+    runCommand(event)
   elseif event == "info" then
     local item = currentItem()
     if item ~= nil then
