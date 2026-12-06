@@ -7,6 +7,7 @@ Stdlib only. Any failure exits non-zero; the whole run is bounded by a watchdog
 and every child process is killed on the way out.
 """
 import array
+import json
 import mmap
 import os
 import queue
@@ -21,7 +22,7 @@ import threading
 import time
 
 WIDTH, HEIGHT = 320, 180
-OVERALL_TIMEOUT_S = 50
+OVERALL_TIMEOUT_S = 60
 
 MSG_BUFFER, MSG_FRAME = 1, 2
 HELLO = struct.pack("<II", 1, 1)
@@ -192,6 +193,8 @@ def run(binary, shader, tmp):
     item = first.wait_for_line(lambda l: l.startswith("item "), 10)
     check(item == "item shader plasma", f"expected first item line, got {item!r}")
     check(first.lines.index(ready) < first.lines.index(item), "item line before ready line")
+    key_line = first.next_line(2)
+    check(key_line == "itemkey shader:only/plasma.glsl", f"expected itemkey after item, got {key_line!r}")
     print("ok: ready + first item")
 
     client = Client(sock_path)
@@ -213,7 +216,7 @@ def run(binary, shader, tmp):
 
     # a current-item file next to the socket
     with open(os.path.join(tmp, "current")) as f:
-        check(f.read() == "plasma\n", "current file content")
+        check(f.read() == "plasma\nshader:only/plasma.glsl\n", "current file content")
 
     # second instance on the same socket
     second = Saverd(binary, base_args, tmp, "second")
@@ -259,7 +262,155 @@ def run(binary, shader, tmp):
     check(not os.path.exists(os.path.join(tmp, "bad.sock")), "bad-args run created a socket")
     print("ok: --size 3840x2160 exits 2 with fatal args")
 
+    run_library(binary, shader, tmp)
     run_capture_gating(binary, shader, tmp)
+
+
+def itemkeys(daemon):
+    daemon.drain()
+    return [l[len("itemkey "):] for l in daemon.lines if l.startswith("itemkey ")]
+
+
+def pump_for_line(daemon, client, mark, predicate, timeout, what):
+    """Keeps frames flowing until a stdout line at index >= mark satisfies predicate."""
+    deadline = time.monotonic() + timeout
+    while True:
+        daemon.drain()
+        for line in daemon.lines[mark:]:
+            if predicate(line):
+                return line
+        check(time.monotonic() < deadline, f"no {what} within {timeout}s\n{daemon.diagnostics()}")
+        client.request()
+        client.next_frame()
+
+
+def pump_for(daemon, client, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        client.request()
+        client.next_frame()
+    daemon.drain()
+
+
+def check_current(directory, expected):
+    """The `current` file is written just after the status lines are printed."""
+    deadline = time.monotonic() + 2
+    while True:
+        try:
+            with open(os.path.join(directory, "current")) as f:
+                content = f.read()
+        except OSError:
+            content = None
+        if content == expected:
+            return
+        check(time.monotonic() < deadline, f"current file is {content!r}, want {expected!r}")
+        time.sleep(0.05)
+
+
+def write_library(path, favorites, hidden):
+    tmp_path = path + ".tmp"
+    with open(tmp_path, "w") as f:
+        f.write('{"version":1,"favorites":%s,"hidden":%s}' % (json.dumps(favorites), json.dumps(hidden)))
+    os.replace(tmp_path, path)
+
+
+def run_library(binary, shader, tmp):
+    """Library reload (SIGHUP), previous (SIGUSR2), itemkey lines, new session, favorites mode."""
+    shader_dir = os.path.join(tmp, "lib-shaders")
+    os.makedirs(shader_dir)
+    shutil.copy(shader, os.path.join(shader_dir, "plasma.glsl"))
+    for name in ("aurora.glsl", "tunnel.glsl"):
+        shutil.copy(os.path.join(os.path.dirname(shader), name), os.path.join(shader_dir, name))
+    no_bundled = os.path.join(tmp, "lib-bundled-empty")
+    os.makedirs(no_bundled)
+    library = os.path.join(tmp, "library.json")
+    lib_dir = os.path.join(tmp, "lib")  # its own socket directory, so its `current` file is its own
+    os.makedirs(lib_dir)
+    sock_path = os.path.join(lib_dir, "s.sock")
+    aurora, plasma, tunnel = (f"shader:user/{n}.glsl" for n in ("aurora", "plasma", "tunnel"))
+    args = ["--mode", "shaders", "--shuffle", "0", "--shader-dir", shader_dir, "--bundled-shader-dir", no_bundled,
+            "--library", library, "--size", f"{WIDTH}x{HEIGHT}", "--socket", sock_path, "--audio", "synthetic"]
+
+    daemon = Saverd(binary, args, tmp, "library")
+    ready = daemon.wait_for_line(lambda l: l.startswith(("ready ", "fatal ")), 10)
+    check(ready == f"ready {WIDTH}x{HEIGHT}", f"library run: got {ready!r}\n{daemon.diagnostics()}")
+    item = daemon.wait_for_line(lambda l: l.startswith("item "), 10)
+    check(item == "item shader aurora", f"library run: first item {item!r}")
+    check(daemon.next_line(2) == f"itemkey {aurora}", "itemkey does not follow the item line")
+    check(not any(l.startswith("warn ") for l in daemon.lines), f"warnings without a library file\n{daemon.lines!r}")
+    check_current(lib_dir, f"aurora\n{aurora}\n")
+    print("ok: itemkey follows item, current file has name + key")
+
+    client = Client(sock_path)
+    client.request()
+    client.next_frame()
+    pump_for(daemon, client, 1.0)
+    check(itemkeys(daemon) == [aurora], f"first REQUEST started a new item: {itemkeys(daemon)!r}")
+    print("ok: the first REQUEST after startup is not a new session")
+
+    # Hide the current item, SIGHUP -> another item.
+    write_library(library, [], [aurora])
+    mark = len(daemon.lines)
+    daemon.proc.send_signal(signal.SIGHUP)
+    key_line = pump_for_line(daemon, client, mark, lambda l: l.startswith("itemkey "), 3, "itemkey after SIGHUP")
+    check(key_line == f"itemkey {plasma}", f"after hiding aurora: {key_line!r}")
+    check(daemon.lines[daemon.lines.index(key_line) - 1] == "item shader plasma", "item line before itemkey")
+    print("ok: SIGHUP with the current item hidden switches item")
+
+    # Unhide: nothing changes; then next and previous.
+    write_library(library, [], [])
+    mark = len(daemon.lines)
+    daemon.proc.send_signal(signal.SIGHUP)
+    pump_for(daemon, client, 3.0)
+    check(len(daemon.lines) == mark, f"SIGHUP with the current item kept printed {daemon.lines[mark:]!r}")
+
+    mark = len(daemon.lines)
+    daemon.proc.send_signal(signal.SIGUSR1)
+    key_line = pump_for_line(daemon, client, mark, lambda l: l.startswith("itemkey "), 10, "itemkey after SIGUSR1")
+    check(key_line == f"itemkey {tunnel}", f"after SIGUSR1: {key_line!r}")
+    pump_for(daemon, client, 1.0)
+    mark = len(daemon.lines)
+    daemon.proc.send_signal(signal.SIGUSR2)
+    key_line = pump_for_line(daemon, client, mark, lambda l: l.startswith("itemkey "), 10, "itemkey after SIGUSR2")
+    check(key_line == f"itemkey {plasma}", f"SIGUSR2 did not return to the earlier item: {key_line!r}")
+    check_current(lib_dir, f"plasma\n{plasma}\n")
+    print("ok: SIGUSR1 then SIGUSR2 returns to the earlier item")
+
+    # A REQUEST after a pause of at least 10 s starts a new item.
+    pump_for(daemon, client, 1.5)
+    seen = len(itemkeys(daemon))
+    time.sleep(11)
+    mark = len(daemon.lines)
+    client.request()
+    client.next_frame()
+    key_line = pump_for_line(daemon, client, mark, lambda l: l.startswith("itemkey "), 3, "itemkey after the pause")
+    check(len(itemkeys(daemon)) == seen + 1, "more than one new item after the pause")
+    check(key_line != f"itemkey {plasma}", f"new session kept the same item: {key_line!r}")
+    print("ok: a REQUEST after an 11 s pause starts a new item")
+
+    daemon.proc.send_signal(signal.SIGTERM)
+    check(daemon.wait_exit(5) == 0, f"library run SIGTERM exit\n{daemon.diagnostics()}")
+    client.close()
+
+    # Favorites mode with no favorites falls back to everything, with a warning.
+    write_library(library, [], [])
+    fav = Saverd(binary, args + ["--play", "favorites"], tmp, "favorites")
+    line = fav.wait_for_line(lambda l: l.startswith("warn no-favorites"), 10)
+    check(line is not None, f"no 'warn no-favorites'\n{fav.diagnostics()}")
+    check(fav.wait_for_line(lambda l: l.startswith("item "), 10) is not None, "favorites fallback plays nothing")
+    fav.proc.send_signal(signal.SIGTERM)
+    check(fav.wait_exit(5) == 0, "favorites run SIGTERM exit")
+
+    # A broken library is reported and treated as empty.
+    with open(library, "w") as f:
+        f.write("{not json")
+    bad = Saverd(binary, args, tmp, "badlib")
+    line = bad.wait_for_line(lambda l: l.startswith("warn library-invalid"), 10)
+    check(line is not None, f"no 'warn library-invalid'\n{bad.diagnostics()}")
+    check(bad.wait_for_line(lambda l: l.startswith("item "), 10) is not None, "broken library plays nothing")
+    bad.proc.send_signal(signal.SIGTERM)
+    check(bad.wait_exit(5) == 0, "badlib run SIGTERM exit")
+    print("ok: favorites fallback and invalid library are reported")
 
 
 def pw_node_count():

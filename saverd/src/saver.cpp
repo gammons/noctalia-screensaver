@@ -39,6 +39,7 @@ Source* Saver::sourceFor(const Item& item) const {
 void Saver::announce(const Item& item) const {
   const std::string name = item.name();
   status::line(std::string("item ") + (item.kind == Item::Kind::Milkdrop ? "milkdrop " : "shader ") + name);
+  status::line("itemkey " + item.key);
 
   if (opts_.socketPath.empty()) return;
   const fs::path dir = fs::path(opts_.socketPath).parent_path();
@@ -47,7 +48,7 @@ void Saver::announce(const Item& item) const {
   std::error_code ec;
   {
     std::ofstream out(tmp, std::ios::trunc);
-    out << name << '\n';
+    out << name << '\n' << item.key << '\n';
     if (!out) {
       status::diag("saverd: cannot write " + tmp.string());
       return;
@@ -60,6 +61,8 @@ void Saver::announce(const Item& item) const {
 void Saver::exhaust() {
   current_.reset();
   phase_ = Phase::Black;
+  pending_ = Pending::None;
+  resume_ = false;
   std::fill(pixels_.begin(), pixels_.end(), uint8_t{0});
   for (size_t i = 3; i < pixels_.size(); i += 4) pixels_[i] = 255;
   if (!warnedAllFailed_) {
@@ -101,14 +104,50 @@ void Saver::start() {
   loadCurrent(0.0, false);
 }
 
-// One pending request at most; during a fade it waits until the phase is Playing again.
-void Saver::next() { nextRequested_ = true; }
+// One pending request at most (the latest wins); during a fade it waits until the
+// phase is Playing again. A pool change that already moved the rotation on (Adopt)
+// is a next() in itself.
+void Saver::next() {
+  if (pending_ != Pending::Adopt) pending_ = Pending::Next;
+}
+
+void Saver::previous() { pending_ = Pending::Previous; }
+
+void Saver::beginNewSession(double tSeconds) {
+  start();
+  if (!current_ || rotation_.empty()) return;
+  // A fade-out in progress (or an adopted pool change) has already advanced the
+  // rotation: its current item is the next one to show.
+  const bool advanced = phase_ == Phase::FadeOut || pending_ == Pending::Adopt;
+  pending_ = Pending::None;
+  if (!advanced) rotation_.advance();
+  loadCurrent(tSeconds, true);
+}
+
+void Saver::poolChanged(bool currentRemoved) {
+  if (!started_) return; // start() loads whatever the rotation holds
+  if (rotation_.empty()) {
+    exhaust();
+    return;
+  }
+  if (!current_) {
+    resume_ = true;
+    return;
+  }
+  // During a fade-out the rotation's current item is the one about to load, so
+  // whatever setItems() chose is picked up when the fade ends.
+  if (currentRemoved && phase_ != Phase::FadeOut) pending_ = Pending::Adopt;
+}
 
 // Picks the next item. MilkDrop -> MilkDrop is loaded right away (projectM blends
 // the two); anything else fades the current item out first and loads at its end,
 // as a hard cut (loadCurrent), so projectM never blends from a stale preset.
-void Saver::beginTransition(double transitionT) {
-  rotation_.advance();
+void Saver::beginTransition(double transitionT, Pending action) {
+  if (action == Pending::Previous) {
+    if (!rotation_.previous()) return;
+  } else if (action != Pending::Adopt) {
+    rotation_.advance();
+  }
   for (;;) {
     const Item pending = rotation_.current();
     const bool softCut = current_ && current_->kind == Item::Kind::Milkdrop &&
@@ -137,14 +176,21 @@ void Saver::beginTransition(double transitionT) {
 
 const uint8_t* Saver::renderFrame(double t, const AudioFrame& audio) {
   start();
+  if (resume_) {
+    resume_ = false;
+    pending_ = Pending::None;
+    warnedAllFailed_ = false;
+    loadCurrent(t, true);
+  }
   if (phase_ == Phase::Black) return pixels_.data();
 
   if (phase_ == Phase::Playing) {
-    if (nextRequested_) {
-      nextRequested_ = false;
-      beginTransition(t);
+    if (pending_ != Pending::None) {
+      const Pending action = pending_;
+      pending_ = Pending::None;
+      beginTransition(t, action);
     } else if (t - itemStart_ >= opts_.durationSec) {
-      beginTransition(std::min(t, itemStart_ + opts_.durationSec));
+      beginTransition(std::min(t, itemStart_ + opts_.durationSec), Pending::Next);
     }
   }
 

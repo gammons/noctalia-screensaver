@@ -31,6 +31,7 @@
 #include "capture_gate.hpp"
 #include "content.hpp"
 #include "gpu.hpp"
+#include "library.hpp"
 #include "options.hpp"
 #include "pipewire_capture.hpp"
 #include "saver.hpp"
@@ -55,6 +56,9 @@ using Clock = std::chrono::steady_clock;
 
 // Without a REQUEST for this long (screen off) the audio capture stops.
 constexpr auto kCaptureIdle = std::chrono::seconds(2);
+
+// A REQUEST this long after the previous one starts a new item.
+constexpr auto kNewSessionGap = std::chrono::seconds(10);
 
 // Status lines are one line each: collapse any whitespace run (newlines in GL logs).
 std::string oneLine(std::string_view s) {
@@ -100,6 +104,28 @@ void printWarnings(const Options& o, const Discovery& d) {
   }
 }
 
+// The playable pool: the discovered items minus hidden ones (and, in favorites
+// mode, only the favorites). Prints the library warnings, once per call. --only
+// items bypass the library.
+std::vector<Item> loadPool(const Options& o, const std::vector<Item>& discovered) {
+  if (!o.only.empty()) return discovered;
+
+  Library lib;
+  if (!o.libraryPath.empty()) {
+    LibraryLoad loaded = loadLibrary(o.libraryPath);
+    if (loaded.error) status::line("warn library-invalid " + oneLine(*loaded.error));
+    lib = std::move(loaded.library);
+  }
+  PlayPool pool = buildPool(discovered, lib, o.play);
+  for (const std::string& code : pool.warnings) {
+    if (code == "no-favorites")
+      status::line("warn no-favorites no playable favorites, playing everything that is not hidden");
+    else
+      status::line("warn " + code);
+  }
+  return std::move(pool.items);
+}
+
 // Everything that owns GL objects lives in this scope's locals, declared after
 // the GpuContext, so it is destroyed first on every exit path.
 int dumpFrames(const Options& o) {
@@ -119,7 +145,7 @@ int dumpFrames(const Options& o) {
 
   Discovery disc = discover(o, kHaveProjectM && gpu->hasDefaultFramebuffer());
   printWarnings(o, disc);
-  Rotation rotation(std::move(disc.items), o.shuffle, o.seed);
+  Rotation rotation(loadPool(o, disc.items), o.shuffle, o.seed);
   AudioMixer mixer(o.seed, o.audio == AudioMode::Off ? AudioMode::Off : AudioMode::Synthetic);
   const std::vector<float> noRealAudio;
 
@@ -155,7 +181,9 @@ int serve(const Options& o, int signalFd) {
 
   Discovery disc = discover(o, kHaveProjectM && gpu->hasDefaultFramebuffer());
   printWarnings(o, disc);
-  Rotation rotation(std::move(disc.items), o.shuffle, o.seed);
+  // SIGHUP re-reads only the library; the discovery result stays as it was at startup.
+  const std::vector<Item> discovered = std::move(disc.items);
+  Rotation rotation(loadPool(o, discovered), o.shuffle, o.seed);
 
   std::unique_ptr<Saver> saver;
   try {
@@ -215,6 +243,13 @@ int serve(const Options& o, int signalFd) {
   bool haveLast = false;
   std::array<float, kAudioFrames * 2> realAudio{};
 
+  // A REQUEST after a long pause (the lock screen was away) starts a new item.
+  // Wall time between REQUEST arrivals, across all clients; the first REQUEST
+  // after startup never counts (the first item was just loaded).
+  std::optional<Clock::time_point> lastRequestAt;
+  uint64_t seenRequests = 0;
+  bool newSession = false;
+
   for (;;) {
     updateCapture(); // a client dropped while publishing
     std::vector<pollfd> fds;
@@ -251,16 +286,28 @@ int serve(const Options& o, int signalFd) {
     if (fds[0].revents & POLLIN) {
       signalfd_siginfo si;
       while (::read(signalFd, &si, sizeof si) == static_cast<ssize_t>(sizeof si)) {
-        if (si.ssi_signo == SIGUSR1)
+        if (si.ssi_signo == SIGUSR1) {
           saver->next();
-        else
+        } else if (si.ssi_signo == SIGUSR2) {
+          saver->previous();
+        } else if (si.ssi_signo == SIGHUP) {
+          if (o.only.empty()) saver->poolChanged(rotation.setItems(loadPool(o, discovered)));
+        } else {
           quit = true;
+        }
       }
     }
     if (quit) return 0;
 
     for (size_t i = 1; i < fds.size(); ++i)
       if (fds[i].revents) server->onReadable(fds[i].fd);
+
+    if (server->requestCount() != seenRequests) {
+      seenRequests = server->requestCount();
+      const auto arrived = Clock::now();
+      if (lastRequestAt && arrived - *lastRequestAt >= kNewSessionGap) newSession = true;
+      lastRequestAt = arrived;
+    }
 
     updateCapture();
     if (!server->wantsFrame()) continue;
@@ -271,6 +318,11 @@ int serve(const Options& o, int signalFd) {
     activeT += dt;
     lastRender = now;
     haveLast = true;
+
+    if (newSession) {
+      newSession = false;
+      saver->beginNewSession(activeT);
+    }
 
     size_t frames = capturing ? capture->latest(realAudio) : 0;
     AudioFrame audio = mixer->next(std::span<const float>(realAudio.data(), frames * 2), activeT, dt);
@@ -307,6 +359,8 @@ int main(int argc, char** argv) {
     sigset_t mask;
     sigemptyset(&mask);
     sigaddset(&mask, SIGUSR1);
+    sigaddset(&mask, SIGUSR2);
+    sigaddset(&mask, SIGHUP);
     sigaddset(&mask, SIGTERM);
     sigaddset(&mask, SIGINT);
     ::sigprocmask(SIG_BLOCK, &mask, nullptr);

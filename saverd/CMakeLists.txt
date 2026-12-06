@@ -110,7 +110,7 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME integration_stream
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/stream_client.py
             $<TARGET_FILE:noctalia-saverd> ${CMAKE_CURRENT_SOURCE_DIR}/shaders/plasma.glsl)
-  set_tests_properties(integration_stream PROPERTIES TIMEOUT 60)
+  set_tests_properties(integration_stream PROPERTIES TIMEOUT 90)
 else()
   message(STATUS "Python3 not found - integration_stream test disabled")
 endif()

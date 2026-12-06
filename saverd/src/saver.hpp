@@ -28,9 +28,22 @@ public:
 
   // Loads the first item (time origin 0). Called by renderFrame() if needed.
   void start();
-  // Starts the transition to the next item at the next frame; a request made
-  // during a fade is kept (one at most) and acted on when the fade is over.
+  // Starts the transition to the next item at the next frame. next(), previous()
+  // and a pool change that removed the current item share one pending slot: a
+  // request made during a fade is kept (one at most, the latest wins) and acted
+  // on when the fade is over.
   void next();
+  // Like next(), towards the item shown before (Rotation::previous()). Does
+  // nothing when there is no earlier item.
+  void previous();
+  // The first frame after a long gap: switches to the next item at once (no
+  // fade-out), fades it in from black from `tSeconds`, and restarts the item clock.
+  // A fade in progress is cancelled. Does nothing when there is nothing to show.
+  void beginNewSession(double tSeconds);
+  // Call after Rotation::setItems(); `currentRemoved` is its return value. An
+  // empty pool goes black (warning once per empty period); a removed current item
+  // is replaced like next(); a pool that is non-empty again resumes with a fade-in.
+  void poolChanged(bool currentRemoved);
   // tSeconds: monotonic seconds since the saver started. Returns top-down RGBA,
   // width*height*4 bytes, valid until the next call.
   const uint8_t* renderFrame(double tSeconds, const AudioFrame& audio);
@@ -39,11 +52,13 @@ public:
 
 private:
   enum class Phase { Playing, FadeOut, FadeIn, Black };
+  // Adopt: the rotation already moved on (pool change); fade to its current item.
+  enum class Pending { None, Next, Previous, Adopt };
 
   Source* sourceFor(const Item& item) const;
   bool loadCurrent(double switchT, bool fadeIn);
   void exhaust();
-  void beginTransition(double transitionT);
+  void beginTransition(double transitionT, Pending action);
   void announce(const Item& item) const;
 
   Options opts_;
@@ -57,7 +72,8 @@ private:
   std::optional<Item> current_;
   Phase phase_ = Phase::Playing;
   bool started_ = false;
-  bool nextRequested_ = false;
+  Pending pending_ = Pending::None;
+  bool resume_ = false; // pool is playable again after an empty period
   bool warnedAllFailed_ = false;
   double itemStart_ = 0;
   double phaseStart_ = 0; // start of the current fade
