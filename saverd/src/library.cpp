@@ -74,9 +74,9 @@ PlayPool buildPool(const std::vector<Item>& discovered, const Library& lib, Play
   std::vector<Item> favorites;
   for (const auto& item : pool.items)
     if (lib.favorites.contains(item.key)) favorites.push_back(item);
-  if (favorites.empty())
-    pool.warnings.push_back("no-favorites");
-  else
+  if (favorites.empty()) {
+    if (!pool.items.empty()) pool.warnings.push_back("no-favorites");
+  } else
     pool.items = std::move(favorites);
   return pool;
 }

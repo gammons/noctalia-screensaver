@@ -493,7 +493,7 @@ TEST_CASE("setItems reports removed current", "[content]") {
   r.previous();
   REQUIRE(r.current().name() == "m101");
   CHECK(r.setItems(without(items, "m101")));
-  CHECK(r.current().name() != "m101");
+  CHECK(r.current().name() == "m102");
 }
 
 TEST_CASE("setItems keeps the current item and ordering position", "[content]") {
@@ -540,4 +540,141 @@ TEST_CASE("setItems from and to empty", "[content]") {
   CHECK_THROWS_AS(r.current(), std::logic_error);
   CHECK_FALSE(r.setItems({}));
   CHECK(r.previous() == nullptr);
+}
+
+TEST_CASE("forward navigation is browser-style in ordered mode", "[content]") {
+  Rotation r(makeItems(Item::Kind::Milkdrop, "m", 4), false, 1);
+  CHECK(r.advance().name() == "m101");
+  CHECK(r.advance().name() == "m102");
+  REQUIRE(r.previous() != nullptr);
+  CHECK(r.current().name() == "m101");
+  CHECK(r.advance().name() == "m102");
+  CHECK(r.advance().name() == "m103");
+  CHECK(r.advance().name() == "m100");
+}
+
+TEST_CASE("a newly drawn item clears the forward stack", "[content]") {
+  Rotation r(makeItems(Item::Kind::Milkdrop, "m", 5), false, 1);
+  r.advance();
+  r.advance();
+  r.advance();
+  REQUIRE(r.current().name() == "m103");
+  r.previous();
+  r.previous();
+  CHECK(r.current().name() == "m101");
+  CHECK(r.advance().name() == "m102");
+  CHECK(r.advance().name() == "m103");
+  CHECK(r.advance().name() == "m104");
+  r.previous();
+  CHECK(r.current().name() == "m103");
+  CHECK(r.advance().name() == "m104");
+}
+
+TEST_CASE("forward navigation returns to the exact item in shuffle mode", "[content]") {
+  for (uint32_t seed = 1; seed <= 20; ++seed) {
+    Rotation r(makeItems(Item::Kind::Milkdrop, "m", 6), true, seed);
+    const std::string a = r.current().name();
+    const std::string b = r.advance().name();
+    const std::string c = r.advance().name();
+    REQUIRE(r.previous() != nullptr);
+    REQUIRE(r.current().name() == b);
+    REQUIRE(r.advance().name() == c);
+    REQUIRE(r.previous() != nullptr);
+    REQUIRE(r.current().name() == b);
+    REQUIRE(r.previous() != nullptr);
+    REQUIRE(r.current().name() == a);
+    REQUIRE(r.previous() == nullptr);
+  }
+}
+
+TEST_CASE("forward navigation skips removed items", "[content]") {
+  auto items = makeItems(Item::Kind::Milkdrop, "m", 5);
+  Rotation r(items, false, 1);
+  r.advance();
+  r.advance();
+  r.previous();
+  REQUIRE(r.current().name() == "m101");
+  r.setItems(without(items, "m102"));
+  CHECK(r.advance().name() == "m103");
+}
+
+TEST_CASE("previous and forward skip the current key", "[content]") {
+  Rotation one(makeItems(Item::Kind::Milkdrop, "m", 1), false, 1);
+  one.advance();
+  one.advance();
+  CHECK(one.previous() == nullptr);
+  CHECK(one.current().name() == "m100");
+}
+
+TEST_CASE("setItems does not resurrect failed items", "[content]") {
+  auto items = makeItems(Item::Kind::Milkdrop, "m", 4);
+  SECTION("failed items stay out of advance and previous") {
+    Rotation r(items, false, 1);
+    REQUIRE(r.markFailedAndAdvance()->name() == "m101");
+    r.setItems(items);
+    for (int i = 0; i < 8; ++i) REQUIRE(r.advance().name() != "m100");
+    int back = 0;
+    while (const Item* p = r.previous()) {
+      REQUIRE(p->name() != "m100");
+      ++back;
+    }
+    CHECK(back > 0);
+  }
+  SECTION("shuffled") {
+    Rotation r(items, true, 4);
+    const std::string bad = r.current().name();
+    r.markFailedAndAdvance();
+    r.setItems(items);
+    for (int i = 0; i < 20; ++i) REQUIRE(r.advance().name() != bad);
+  }
+  SECTION("everything failed stays empty") {
+    Rotation r(makeItems(Item::Kind::Milkdrop, "m", 2), false, 1);
+    REQUIRE(r.markFailedAndAdvance() != nullptr);
+    REQUIRE(r.markFailedAndAdvance() == nullptr);
+    CHECK_FALSE(r.setItems(makeItems(Item::Kind::Milkdrop, "m", 2)));
+    CHECK(r.empty());
+  }
+}
+
+TEST_CASE("ordered setItems continues after a removed current", "[content]") {
+  SECTION("middle") {
+    auto items = makeItems(Item::Kind::Milkdrop, "m", 3);
+    Rotation r(items, false, 1);
+    r.advance();
+    REQUIRE(r.current().name() == "m101");
+    CHECK(r.setItems(without(items, "m101")));
+    CHECK(r.current().name() == "m102");
+    CHECK(r.advance().name() == "m100");
+  }
+  SECTION("last wraps") {
+    auto items = makeItems(Item::Kind::Milkdrop, "m", 3);
+    Rotation r(items, false, 1);
+    r.advance();
+    r.advance();
+    CHECK(r.setItems(without(items, "m102")));
+    CHECK(r.current().name() == "m100");
+  }
+}
+
+TEST_CASE("ordered setItems does not rewind the other kind's cursor", "[content]") {
+  auto items = makeItems(Item::Kind::Milkdrop, "m", 3);
+  auto sh = makeItems(Item::Kind::Shader, "s", 3);
+  items.insert(items.end(), sh.begin(), sh.end());
+  for (int pre = 1; pre <= 12; ++pre) {
+    Rotation r(items, false, 5);
+    std::string last[2];
+    auto note = [&](const Item& i) { last[i.kind == Item::Kind::Shader ? 1 : 0] = i.name(); };
+    note(r.current());
+    for (int i = 0; i < pre; ++i) note(r.advance());
+    REQUIRE_FALSE(r.setItems(items));
+    for (int i = 0; i < 20; ++i) {
+      const Item& n = r.advance();
+      std::string& prev = last[n.kind == Item::Kind::Shader ? 1 : 0];
+      const int idx = prev.empty() ? -1 : (prev.back() - '0');
+      const std::string expected = std::string(n.kind == Item::Kind::Shader ? "s" : "m") + "10" +
+                                   std::to_string((idx + 1) % 3);
+      REQUIRE(n.name() == expected);
+      prev = n.name();
+    }
+  }
 }

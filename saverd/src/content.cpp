@@ -101,7 +101,8 @@ Rotation::Rotation(std::vector<Item> items, bool shuffle, uint32_t seed)
 
 void Rotation::load(std::vector<Item> items) {
   for (auto& p : pools_) p = Pool{};
-  for (auto& it : items) poolFor(it.kind).items.push_back(std::move(it));
+  for (auto& it : items)
+    if (!failedKeys_.contains(it.key)) poolFor(it.kind).items.push_back(std::move(it));
   for (auto& p : pools_) {
     std::stable_sort(p.items.begin(), p.items.end(),
                      [](const Item& a, const Item& b) { return a.path < b.path; });
@@ -118,7 +119,30 @@ const Item* Rotation::find(const std::string& key) const {
 bool Rotation::setItems(std::vector<Item> items) {
   const bool hadCurrent = cur_.has_value();
   const std::string curKey = hadCurrent ? cur_->key : std::string();
+
+  // Ordered position of each pool: the path its cursor points at.
+  std::array<std::optional<fs::path>, 2> cursor;
+  std::array<std::optional<fs::path>, 2> last;
+  for (std::size_t k = 0; k < pools_.size(); ++k) {
+    const Pool& p = pools_[k];
+    if (p.next < p.items.size()) cursor[k] = p.items[p.next].path;
+    last[k] = p.last;
+  }
+  const fs::path curPath = hadCurrent ? cur_->path : fs::path();
+  const std::size_t curPool = hadCurrent ? (cur_->kind == Item::Kind::Milkdrop ? 0 : 1) : 0;
+
   load(std::move(items));
+  auto lowerBound = [](const Pool& p, const fs::path& path) {
+    auto it = std::lower_bound(p.items.begin(), p.items.end(), path,
+                               [](const Item& i, const fs::path& v) { return i.path < v; });
+    return it == p.items.end() ? std::size_t{0} : static_cast<std::size_t>(it - p.items.begin());
+  };
+  for (std::size_t k = 0; k < pools_.size(); ++k) {
+    Pool& p = pools_[k];
+    p.last = last[k];
+    if (cursor[k]) p.next = lowerBound(p, *cursor[k]);
+  }
+
   if (empty()) {
     cur_.reset();
     return hadCurrent;
@@ -126,23 +150,23 @@ bool Rotation::setItems(std::vector<Item> items) {
   if (hadCurrent) {
     if (const Item* still = find(curKey)) {
       cur_ = *still;
-      Pool& p = poolFor(cur_->kind);
-      p.last = cur_->path;
-      auto it = std::find_if(p.items.begin(), p.items.end(),
-                             [&](const Item& i) { return i.key == curKey; });
-      p.next = (static_cast<std::size_t>(it - p.items.begin()) + 1) % p.items.size();
+      poolFor(cur_->kind).last = cur_->path;
       return false;
     }
+    pools_[curPool].next = lowerBound(pools_[curPool], curPath);
   }
-  select();
+  drawNew();
   return true;
 }
 
 const Item* Rotation::previous() {
+  if (!cur_) return nullptr;
   while (!history_.empty()) {
     const Item* found = find(history_.back().key);
     history_.pop_back();
-    if (found) {
+    if (found && found->key != cur_->key) {
+      forward_.push_back(*cur_);
+      if (forward_.size() > kHistoryMax) forward_.pop_front();
       cur_ = *found;
       return &*cur_;
     }
@@ -169,11 +193,20 @@ const Item& Rotation::current() const {
 
 const Item& Rotation::advance() {
   if (empty()) throw std::logic_error("Rotation::advance on empty rotation");
-  if (cur_) {
-    history_.push_back(*cur_);
-    if (history_.size() > kHistoryMax) history_.pop_front();
+  while (!forward_.empty()) {
+    const Item* found = find(forward_.back().key);
+    const bool usable = found && (!cur_ || found->key != cur_->key);
+    std::optional<Item> next;
+    if (usable) next = *found;
+    forward_.pop_back();
+    if (next) {
+      pushHistory();
+      cur_ = std::move(next);
+      return *cur_;
+    }
   }
-  select();
+  pushHistory();
+  drawNew();
   return *cur_;
 }
 
@@ -181,6 +214,7 @@ const Item* Rotation::markFailedAndAdvance() {
   if (!cur_) return nullptr;
   Pool& p = poolFor(cur_->kind);
   const fs::path failed = cur_->path;
+  failedKeys_.insert(cur_->key);
   auto it = std::find_if(p.items.begin(), p.items.end(),
                          [&](const Item& i) { return i.path == failed; });
   if (it != p.items.end()) {
@@ -193,8 +227,19 @@ const Item* Rotation::markFailedAndAdvance() {
               p.bag.end());
   cur_.reset();
   if (empty()) return nullptr;
-  select();
+  drawNew();
   return &*cur_;
+}
+
+void Rotation::pushHistory() {
+  if (!cur_) return;
+  history_.push_back(*cur_);
+  if (history_.size() > kHistoryMax) history_.pop_front();
+}
+
+void Rotation::drawNew() {
+  forward_.clear();
+  select();
 }
 
 void Rotation::select() {

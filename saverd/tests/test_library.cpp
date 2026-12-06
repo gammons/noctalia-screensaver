@@ -219,3 +219,20 @@ TEST_CASE("buildPool all hidden yields empty pool without warning", "[library]")
   CHECK(p.items.empty());
   CHECK(p.warnings.empty());
 }
+
+TEST_CASE("buildPool favorites mode with everything hidden warns nothing", "[library]") {
+  Library lib;
+  lib.favorites = {"milkdrop:a.milk"};
+  lib.hidden = {"milkdrop:a.milk", "milkdrop:b.milk", "shader:bundled/c.glsl"};
+  auto p = buildPool(poolItems(), lib, PlayMode::Favorites);
+  CHECK(p.items.empty());
+  CHECK(p.warnings.empty());
+}
+
+TEST_CASE("buildPool favorites mode with nothing discovered warns nothing", "[library]") {
+  Library lib;
+  lib.favorites = {"milkdrop:a.milk"};
+  auto p = buildPool({}, lib, PlayMode::Favorites);
+  CHECK(p.items.empty());
+  CHECK(p.warnings.empty());
+}
