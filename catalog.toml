@@ -7,6 +7,6 @@ license      = "MIT"
 icon         = "device-desktop"
 description  = "MilkDrop and GLSL music visuals on the lock screen, rendered by noctalia-saverd."
 deprecated   = false
-plugin_api   = 50
+plugin_api   = 52
 tags         = ["lockscreen", "visualizer", "screensaver"]
 dependencies = ["noctalia-saverd", "libprojectm (optional)"]

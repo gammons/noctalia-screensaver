@@ -339,7 +339,7 @@ local function unhideAll()
   end
 end
 
--- The preview layer reports its own dismissal (click or key) through this key.
+-- The preview layer reports its own dismissal (Escape) through this key.
 noctalia.state.watch("saver.preview", function(value)
   previewShown = value == true
 end)

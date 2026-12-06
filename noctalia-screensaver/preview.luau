@@ -9,7 +9,9 @@ local config = require("./lib/config.luau")
 local IDLE_MS = 3000
 local FADE_MS = 500
 local FLASH_MS = 1500
-local HUD_HEIGHT = 110
+local REPEAT_MS = 300
+local NAME_MAX_WIDTH = 640
+local HUD_HEIGHT = 120
 local HUD_MARGIN = 28
 
 -- Dismissal stays local so a missing service can never leave the overlay stuck;
@@ -34,6 +36,7 @@ local focused = false
 local lastActivity = noctalia.nowMs()
 local shownOpacity = nil
 local shownFlash = false
+local lastSent = {}
 
 local pending = noctalia.state.get("saver.flash")
 local lastFlash = type(pending) == "table" and pending.n or nil
@@ -104,7 +107,7 @@ function render()
       fontSize = 22,
       fontWeight = "bold",
       color = "#ffffff",
-      maxWidth = width * 0.4,
+      maxWidth = math.min(width * 0.4, NAME_MAX_WIDTH),
       maxLines = 1,
     }),
     ui.row({ gap = 8, align = "center" }, detail),
@@ -139,13 +142,25 @@ function onFocusClick()
   touch()
 end
 
-function onText(text)
+-- Held keys repeat; a command is accepted at most once per REPEAT_MS per op.
+local function send(op)
+  local now = noctalia.nowMs()
+  if lastSent[op] ~= nil and now - lastSent[op] < REPEAT_MS then
+    return
+  end
+  lastSent[op] = now
   touch()
+  config.sendCommand(op)
+end
+
+function onText(text)
   local key = string.lower(tostring(text))
   if key == "f" then
-    config.sendCommand("favorite")
+    send("favorite")
   elseif key == "x" then
-    config.sendCommand("hide")
+    send("hide")
+  else
+    touch()
   end
 end
 
@@ -155,13 +170,12 @@ function onKey(chord, pressed)
   end
   if chord == "Escape" then
     hide()
-    return
-  end
-  touch()
-  if chord == "Right" then
-    config.sendCommand("next")
+  elseif chord == "Right" then
+    send("next")
   elseif chord == "Left" then
-    config.sendCommand("prev")
+    send("prev")
+  else
+    touch()
   end
 end
 
