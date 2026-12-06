@@ -87,7 +87,7 @@ fs::path writeTemp(const std::string& name, const std::string& body) {
   return p;
 }
 
-Item shaderItem(const fs::path& p) { return Item{Item::Kind::Shader, p}; }
+Item shaderItem(const fs::path& p) { return Item{Item::Kind::Shader, p, "shader:only/" + p.filename().string()}; }
 
 } // namespace
 

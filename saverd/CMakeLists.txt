@@ -8,7 +8,14 @@ FetchContent_Declare(Catch2
 FetchContent_Declare(stb
   GIT_REPOSITORY https://github.com/nothings/stb.git
   GIT_TAG        6b5799bae8a1fe3792691ef4b72ae26434c3e799)
-FetchContent_MakeAvailable(Catch2 stb)
+FetchContent_Declare(nlohmann_json
+  URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+  URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
+FetchContent_MakeAvailable(Catch2 stb nlohmann_json)
+
+# Treat nlohmann_json headers as system headers so -Werror never applies to them.
+get_target_property(_nlohmann_inc nlohmann_json INTERFACE_INCLUDE_DIRECTORIES)
+set_target_properties(nlohmann_json PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_nlohmann_inc}")
 
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(Catch)
@@ -24,6 +31,7 @@ set(SAVERD_SOURCES
   src/content.cpp
   src/frame_ring.cpp
   src/gpu.cpp
+  src/library.cpp
   src/options.cpp
   src/pipewire_capture.cpp
   src/post_process.cpp
@@ -63,6 +71,7 @@ target_include_directories(saverd_core SYSTEM PUBLIC ${stb_SOURCE_DIR})
 target_compile_definitions(saverd_core PUBLIC
   SAVERD_SHADER_DIR="${CMAKE_INSTALL_FULL_DATADIR}/noctalia-saverd/shaders")
 target_link_libraries(saverd_core PUBLIC ${SAVERD_LIBS})
+target_link_libraries(saverd_core PRIVATE nlohmann_json::nlohmann_json)
 if(SAVERD_PROJECTM_TARGET)
   target_sources(saverd_core PRIVATE src/projectm_source.cpp)
   target_link_libraries(saverd_core PUBLIC ${SAVERD_PROJECTM_TARGET})
@@ -77,6 +86,7 @@ set(SAVERD_TEST_SOURCES
   tests/test_capture_gate.cpp
   tests/test_content.cpp
   tests/test_frame_ring.cpp
+  tests/test_library.cpp
   tests/test_options.cpp
   tests/test_protocol.cpp
   tests/test_render.cpp

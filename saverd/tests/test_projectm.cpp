@@ -93,7 +93,7 @@ AudioFrame syntheticAudio(double t) {
   return a;
 }
 
-Item milk(const fs::path& p) { return Item{Item::Kind::Milkdrop, p}; }
+Item milk(const fs::path& p) { return Item{Item::Kind::Milkdrop, p, "milkdrop:" + p.filename().string()}; }
 
 fs::path fixture() { return fs::path(SAVERD_TEST_FIXTURE_DIR) / "presets" / "simple.milk"; }
 
@@ -215,7 +215,7 @@ TEST_CASE("projectM loadSmooth loads and renders", "[projectm]") {
 TEST_CASE("projectM soft cut only from MilkDrop items", "[projectm]") {
   ProjectMSource src(kW, kH, true);
   CHECK(src.softCutFrom(milk("a.milk")));
-  CHECK_FALSE(src.softCutFrom(Item{Item::Kind::Shader, "a.glsl"}));
+  CHECK_FALSE(src.softCutFrom(Item{Item::Kind::Shader, "a.glsl", "shader:only/a.glsl"}));
 }
 
 TEST_CASE("projectM without a default framebuffer fails load clearly", "[projectm]") {
@@ -230,7 +230,7 @@ TEST_CASE("projectM without a default framebuffer fails load clearly", "[project
 TEST_CASE("shader and projectM sources interleave cleanly", "[projectm]") {
   Rig rig;
   REQUIRE_GPU(rig);
-  const Item plasma{Item::Kind::Shader, fs::path(SAVERD_SOURCE_SHADER_DIR) / "plasma.glsl"};
+  const Item plasma{Item::Kind::Shader, fs::path(SAVERD_SOURCE_SHADER_DIR) / "plasma.glsl", "shader:bundled/plasma.glsl"};
   const std::array<Rgb, 4> palette = Options{}.palette;
   std::string err;
 

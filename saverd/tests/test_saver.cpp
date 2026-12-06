@@ -77,7 +77,7 @@ Options testOptions(const fs::path& socketDir) {
   return o;
 }
 
-Item shaderItem(const fs::path& p) { return Item{Item::Kind::Shader, p}; }
+Item shaderItem(const fs::path& p) { return Item{Item::Kind::Shader, p, "shader:only/" + p.filename().string()}; }
 
 fs::path bundled(const char* name) { return fs::path(SAVERD_SOURCE_SHADER_DIR) / name; }
 
@@ -275,7 +275,7 @@ TEST_CASE("saver soft-cuts only MilkDrop to MilkDrop", "[saver]") {
 
   StatusCapture status;
   Options o = testOptions({});
-  Rotation rotation({Item{Item::Kind::Milkdrop, "/x/m1.milk"}, Item{Item::Kind::Milkdrop, "/x/m2.milk"},
+  Rotation rotation({Item{Item::Kind::Milkdrop, "/x/m1.milk", "milkdrop:m1.milk"}, Item{Item::Kind::Milkdrop, "/x/m2.milk", "milkdrop:m2.milk"},
                      shaderItem(bundled("aurora.glsl")), shaderItem(bundled("plasma.glsl"))},
                     false, 7);
   auto fake = std::make_unique<RecordingSource>();

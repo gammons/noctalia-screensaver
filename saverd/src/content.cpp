@@ -16,8 +16,18 @@ std::string lowerExt(const fs::path& p) {
   return e;
 }
 
+// The last depth+1 components of an iterated path: its position below the scanned
+// root, independent of how the root was spelled (trailing slash, "..", symlink).
+std::string relativeKey(const fs::path& p, int depth) {
+  std::vector<fs::path> parts(p.begin(), p.end());
+  fs::path rel;
+  for (std::size_t i = parts.size() - static_cast<std::size_t>(depth) - 1; i < parts.size(); ++i)
+    rel /= parts[i];
+  return rel.generic_string();
+}
+
 void scan(const std::string& dir, const std::string& ext, Item::Kind kind,
-          std::vector<Item>& out) {
+          const std::string& keyPrefix, std::vector<Item>& out) {
   if (dir.empty()) return;
   std::error_code ec;
   fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec);
@@ -26,7 +36,7 @@ void scan(const std::string& dir, const std::string& ext, Item::Kind kind,
   while (it != end) {
     std::error_code entryEc;
     if (it->is_regular_file(entryEc) && !entryEc && lowerExt(it->path()) == ext)
-      out.push_back({kind, it->path()});
+      out.push_back({kind, it->path(), keyPrefix + relativeKey(it->path(), it.depth())});
     it.increment(ec);
     if (ec) break;
   }
@@ -50,9 +60,9 @@ Discovery discover(const Options& o, bool projectMAvailable) {
     fs::path p(o.only);
     const std::string ext = lowerExt(p);
     if (ext == ".milk")
-      d.items.push_back({Item::Kind::Milkdrop, p});
+      d.items.push_back({Item::Kind::Milkdrop, p, "milkdrop:" + p.filename().generic_string()});
     else if (ext == ".glsl")
-      d.items.push_back({Item::Kind::Shader, p});
+      d.items.push_back({Item::Kind::Shader, p, "shader:only/" + p.filename().generic_string()});
     return d;
   }
 
@@ -64,7 +74,7 @@ Discovery discover(const Options& o, bool projectMAvailable) {
     if (!projectMAvailable) {
       d.warnings.push_back("no-projectm");
     } else {
-      scan(o.presetDir, ".milk", Item::Kind::Milkdrop, milk);
+      scan(o.presetDir, ".milk", Item::Kind::Milkdrop, "milkdrop:", milk);
       sortUnique(milk);
       if (milk.empty()) d.warnings.push_back("no-presets");
     }
@@ -73,8 +83,8 @@ Discovery discover(const Options& o, bool projectMAvailable) {
 
   std::vector<Item> shaders;
   if (wantShaders) {
-    scan(o.bundledShaderDir, ".glsl", Item::Kind::Shader, shaders);
-    scan(o.shaderDir, ".glsl", Item::Kind::Shader, shaders);
+    scan(o.bundledShaderDir, ".glsl", Item::Kind::Shader, "shader:bundled/", shaders);
+    scan(o.shaderDir, ".glsl", Item::Kind::Shader, "shader:user/", shaders);
     sortUnique(shaders);
   }
 

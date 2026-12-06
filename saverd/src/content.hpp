@@ -13,6 +13,7 @@
 struct Item {
   enum class Kind { Milkdrop, Shader } kind;
   std::filesystem::path path;
+  std::string key; // stable identity, see discover()
   std::string name() const; // filename without extension
 };
 

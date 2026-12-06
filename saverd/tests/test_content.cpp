@@ -79,7 +79,9 @@ std::vector<Item> makeItems(Item::Kind kind, const std::string& prefix, int n) {
   std::vector<Item> v;
   for (int i = 0; i < n; ++i) {
     std::string ext = kind == Item::Kind::Milkdrop ? ".milk" : ".glsl";
-    v.push_back({kind, fs::path("/fake") / (prefix + std::to_string(100 + i) + ext)});
+    const std::string file = prefix + std::to_string(100 + i) + ext;
+    v.push_back({kind, fs::path("/fake") / file,
+                 (kind == Item::Kind::Milkdrop ? "milkdrop:" : "shader:only/") + file});
   }
   return v;
 }
@@ -219,11 +221,94 @@ TEST_CASE("only selects a single item", "[content]") {
   }
 }
 
+namespace {
+
+std::vector<std::string> keys(const std::vector<Item>& items) {
+  std::vector<std::string> out;
+  for (const auto& i : items) out.push_back(i.key);
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+} // namespace
+
+TEST_CASE("discover assigns keys", "[content]") {
+  Fixture f;
+  f.touch("presets/A/x.milk");
+  f.touch("presets/y.milk");
+  f.touch("bundled/aurora.glsl");
+  f.touch("user/mine/z.glsl");
+
+  auto d = discover(baseOptions(f, Mode::Mixed), true);
+  CHECK(keys(d.items) == std::vector<std::string>{"milkdrop:A/x.milk", "milkdrop:y.milk",
+                                                  "shader:bundled/aurora.glsl",
+                                                  "shader:user/mine/z.glsl"});
+}
+
+TEST_CASE("key is stable across preset_dir spellings", "[content]") {
+  Fixture f;
+  f.touch("presets/A/x.milk");
+  f.touch("presets/y.milk");
+  fs::create_directory_symlink(f.root / "presets", f.root / "link");
+
+  const std::vector<std::string> expected{"milkdrop:A/x.milk", "milkdrop:y.milk"};
+  for (const std::string& spelling :
+       {(f.root / "presets").string(), (f.root / "presets").string() + "/",
+        (f.root / "presets" / ".." / "presets").string(), (f.root / "link").string(),
+        (f.root / "link").string() + "/"}) {
+    CAPTURE(spelling);
+    Options o = baseOptions(f, Mode::Milkdrop);
+    o.presetDir = spelling;
+    auto d = discover(o, true);
+    CHECK(keys(d.items) == expected);
+  }
+}
+
+TEST_CASE("shader keys are stable across shader_dir spellings", "[content]") {
+  Fixture f;
+  f.touch("user/mine/z.glsl");
+  f.touch("bundled/aurora.glsl");
+  fs::create_directory_symlink(f.root / "user", f.root / "ulink");
+
+  for (const std::string& spelling : {(f.root / "user").string() + "/", (f.root / "ulink").string()}) {
+    CAPTURE(spelling);
+    Options o = baseOptions(f, Mode::Shaders);
+    o.shaderDir = spelling;
+    o.bundledShaderDir = (f.root / "bundled").string() + "/";
+    auto d = discover(o, true);
+    CHECK(keys(d.items) == std::vector<std::string>{"shader:bundled/aurora.glsl",
+                                                    "shader:user/mine/z.glsl"});
+  }
+}
+
+TEST_CASE("only items get only keys", "[content]") {
+  Fixture f;
+  Options o = baseOptions(f, Mode::Mixed);
+
+  o.only = (f.root / "elsewhere" / "q.glsl").string();
+  auto s = discover(o, true);
+  REQUIRE(s.items.size() == 1);
+  CHECK(s.items[0].key == "shader:only/q.glsl");
+
+  o.only = (f.root / "elsewhere" / "q.milk").string();
+  auto m = discover(o, true);
+  REQUIRE(m.items.size() == 1);
+  CHECK(m.items[0].key == "milkdrop:q.milk");
+}
+
+TEST_CASE("keys keep unusual characters", "[content]") {
+  Fixture f;
+  f.touch("presets/a b \xc3\xbc's.milk");
+  auto d = discover(baseOptions(f, Mode::Milkdrop), true);
+  REQUIRE(d.items.size() == 1);
+  CHECK(d.items[0].key == "milkdrop:a b \xc3\xbc's.milk");
+}
+
 TEST_CASE("ordered rotation wraps alphabetically", "[content]") {
   std::vector<Item> items = {
-      {Item::Kind::Milkdrop, "/p/c.milk"},
-      {Item::Kind::Milkdrop, "/p/a.milk"},
-      {Item::Kind::Milkdrop, "/p/b.milk"},
+      {Item::Kind::Milkdrop, "/p/c.milk", "milkdrop:c.milk"},
+      {Item::Kind::Milkdrop, "/p/a.milk", "milkdrop:a.milk"},
+      {Item::Kind::Milkdrop, "/p/b.milk", "milkdrop:b.milk"},
   };
   Rotation r(items, false, 1);
   REQUIRE_FALSE(r.empty());
