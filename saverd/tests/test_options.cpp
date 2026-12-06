@@ -39,6 +39,8 @@ TEST_CASE("parseArgs defaults") {
   CHECK(o.bundledShaderDir == SAVERD_SHADER_DIR);
   CHECK(o.dumpFrames == 0);
   CHECK(o.seed == 0);
+  CHECK(o.play == PlayMode::All);
+  CHECK(o.libraryPath.empty());
 }
 
 TEST_CASE("parseArgs reads every flag") {
@@ -110,6 +112,13 @@ TEST_CASE("parseArgs reads every flag") {
   SECTION("--seed") {
     CHECK(parseOk({"--socket", "s", "--seed", "42"}).seed == 42u);
   }
+  SECTION("--play") {
+    CHECK(parseOk({"--socket", "s", "--play", "all"}).play == PlayMode::All);
+    CHECK(parseOk({"--socket", "s", "--play", "favorites"}).play == PlayMode::Favorites);
+  }
+  SECTION("--library") {
+    CHECK(parseOk({"--socket", "s", "--library", "/x/library.json"}).libraryPath == "/x/library.json");
+  }
 }
 
 TEST_CASE("parseArgs rejects") {
@@ -132,6 +141,7 @@ TEST_CASE("parseArgs rejects") {
   SECTION("bad mode") { rejects({"--socket", "s", "--mode", "foo"}); }
   SECTION("bad audio") { rejects({"--socket", "s", "--audio", "foo"}); }
   SECTION("bad shuffle") { rejects({"--socket", "s", "--shuffle", "2"}); }
+  SECTION("bad play") { rejects({"--socket", "s", "--play", "bogus"}); }
   SECTION("palette bad hex") {
     rejects({"--socket", "s", "--palette", "#zzzzzz,#000000,#000000,#000000"});
   }
@@ -149,4 +159,5 @@ TEST_CASE("parseArgs expands home") {
   setenv("HOME", "/h", 1);
   Options o = parseOk({"--socket", "s", "--preset-dir", "~/p"});
   CHECK(o.presetDir == "/h/p");
+  CHECK(parseOk({"--socket", "s", "--library", "~/l.json"}).libraryPath == "/h/l.json");
 }

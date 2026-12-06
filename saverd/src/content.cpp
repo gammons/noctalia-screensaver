@@ -95,12 +95,59 @@ Discovery discover(const Options& o, bool projectMAvailable) {
 
 Rotation::Rotation(std::vector<Item> items, bool shuffle, uint32_t seed)
     : shuffle_(shuffle), state_(seed) {
+  load(std::move(items));
+  if (!empty()) select();
+}
+
+void Rotation::load(std::vector<Item> items) {
+  for (auto& p : pools_) p = Pool{};
   for (auto& it : items) poolFor(it.kind).items.push_back(std::move(it));
   for (auto& p : pools_) {
     std::stable_sort(p.items.begin(), p.items.end(),
                      [](const Item& a, const Item& b) { return a.path < b.path; });
   }
-  if (!empty()) select();
+}
+
+const Item* Rotation::find(const std::string& key) const {
+  for (const auto& p : pools_)
+    for (const auto& i : p.items)
+      if (i.key == key) return &i;
+  return nullptr;
+}
+
+bool Rotation::setItems(std::vector<Item> items) {
+  const bool hadCurrent = cur_.has_value();
+  const std::string curKey = hadCurrent ? cur_->key : std::string();
+  load(std::move(items));
+  if (empty()) {
+    cur_.reset();
+    return hadCurrent;
+  }
+  if (hadCurrent) {
+    if (const Item* still = find(curKey)) {
+      cur_ = *still;
+      Pool& p = poolFor(cur_->kind);
+      p.last = cur_->path;
+      auto it = std::find_if(p.items.begin(), p.items.end(),
+                             [&](const Item& i) { return i.key == curKey; });
+      p.next = (static_cast<std::size_t>(it - p.items.begin()) + 1) % p.items.size();
+      return false;
+    }
+  }
+  select();
+  return true;
+}
+
+const Item* Rotation::previous() {
+  while (!history_.empty()) {
+    const Item* found = find(history_.back().key);
+    history_.pop_back();
+    if (found) {
+      cur_ = *found;
+      return &*cur_;
+    }
+  }
+  return nullptr;
 }
 
 // splitmix64, truncated to 32 bits.
@@ -122,6 +169,10 @@ const Item& Rotation::current() const {
 
 const Item& Rotation::advance() {
   if (empty()) throw std::logic_error("Rotation::advance on empty rotation");
+  if (cur_) {
+    history_.push_back(*cur_);
+    if (history_.size() > kHistoryMax) history_.pop_front();
+  }
   select();
   return *cur_;
 }

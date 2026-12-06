@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -35,6 +36,12 @@ public:
   // Drops the current item for the rest of the run; returns the next item,
   // or nullptr when nothing is left.
   const Item* markFailedAndAdvance();
+  // Replaces the item set. The shuffle RNG is kept. Returns true when the current
+  // item changed or vanished (including when the rotation was empty before).
+  bool setItems(std::vector<Item> items);
+  // Steps back to the most recent shown item that is still in the pool; nullptr
+  // (current unchanged) when there is none. Does not add to the history.
+  const Item* previous();
 
 private:
   struct Pool {
@@ -48,9 +55,14 @@ private:
   Pool& poolFor(Item::Kind k) { return pools_[k == Item::Kind::Milkdrop ? 0 : 1]; }
   void select();
   Item takeFrom(Pool& p);
+  void load(std::vector<Item> items);
+  const Item* find(const std::string& key) const;
+
+  static constexpr std::size_t kHistoryMax = 20;
 
   std::array<Pool, 2> pools_;
   bool shuffle_;
   uint64_t state_;
   std::optional<Item> cur_;
+  std::deque<Item> history_;
 };

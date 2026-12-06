@@ -13,10 +13,11 @@ struct Rgb {
 
 enum class Mode { Milkdrop, Shaders, Mixed };
 enum class AudioMode { System, Synthetic, Off };
+enum class PlayMode { All, Favorites };
 
 struct Options {
   Mode mode = Mode::Mixed;
-  std::string presetDir, shaderDir, bundledShaderDir = SAVERD_SHADER_DIR, socketPath, only;
+  std::string presetDir, shaderDir, bundledShaderDir = SAVERD_SHADER_DIR, socketPath, only, libraryPath;
   int durationSec = 60;
   bool shuffle = true;
   int width = 1920, height = 1080, maxFps = 60;
@@ -31,6 +32,7 @@ struct Options {
   int dumpFrames = 0;
   std::string dumpDir;
   uint32_t seed = 0; // 0 -> random
+  PlayMode play = PlayMode::All;
 };
 
 struct ParseResult {

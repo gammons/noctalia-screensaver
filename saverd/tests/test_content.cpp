@@ -418,3 +418,126 @@ TEST_CASE("empty rotation", "[content]") {
   CHECK_THROWS_AS(r.advance(), std::logic_error);
   CHECK(r.markFailedAndAdvance() == nullptr);
 }
+
+namespace {
+
+std::vector<Item> without(std::vector<Item> items, const std::string& name) {
+  items.erase(std::remove_if(items.begin(), items.end(),
+                             [&](const Item& i) { return i.name() == name; }),
+              items.end());
+  return items;
+}
+
+} // namespace
+
+TEST_CASE("previous returns earlier items in order", "[content]") {
+  Rotation r(makeItems(Item::Kind::Milkdrop, "m", 3), false, 1);
+  CHECK(r.advance().name() == "m101");
+  CHECK(r.advance().name() == "m102");
+  const Item* p = r.previous();
+  REQUIRE(p != nullptr);
+  CHECK(p->name() == "m101");
+  CHECK(r.current().name() == "m101");
+  p = r.previous();
+  REQUIRE(p != nullptr);
+  CHECK(p->name() == "m100");
+  CHECK(r.previous() == nullptr);
+  CHECK(r.current().name() == "m100");
+}
+
+TEST_CASE("previous on a fresh or empty rotation returns nullptr", "[content]") {
+  Rotation r(makeItems(Item::Kind::Milkdrop, "m", 3), true, 1);
+  CHECK(r.previous() == nullptr);
+  Rotation e({}, true, 1);
+  CHECK(e.previous() == nullptr);
+}
+
+TEST_CASE("history is bounded at 20", "[content]") {
+  Rotation r(makeItems(Item::Kind::Milkdrop, "m", 30), false, 1);
+  for (int i = 0; i < 25; ++i) r.advance();
+  for (int i = 0; i < 20; ++i) REQUIRE(r.previous() != nullptr);
+  CHECK(r.previous() == nullptr);
+  CHECK(r.current().name() == "m105");
+}
+
+TEST_CASE("previous skips hidden history entries", "[content]") {
+  auto items = makeItems(Item::Kind::Milkdrop, "m", 3);
+  Rotation r(items, false, 1);
+  r.advance();
+  r.advance();
+  REQUIRE(r.current().name() == "m102");
+  r.setItems(without(items, "m101"));
+  const Item* p = r.previous();
+  REQUIRE(p != nullptr);
+  CHECK(p->name() == "m100");
+  CHECK(r.previous() == nullptr);
+}
+
+TEST_CASE("markFailedAndAdvance does not enter history", "[content]") {
+  Rotation r(makeItems(Item::Kind::Milkdrop, "m", 3), false, 1);
+  CHECK(r.markFailedAndAdvance()->name() == "m101");
+  CHECK(r.previous() == nullptr);
+  CHECK(r.current().name() == "m101");
+}
+
+TEST_CASE("setItems reports removed current", "[content]") {
+  auto items = makeItems(Item::Kind::Milkdrop, "m", 3);
+  Rotation r(items, false, 1);
+  r.advance();
+  REQUIRE(r.current().name() == "m101");
+
+  CHECK_FALSE(r.setItems(items));
+  CHECK(r.current().name() == "m101");
+  CHECK(r.advance().name() == "m102");
+
+  r.previous();
+  REQUIRE(r.current().name() == "m101");
+  CHECK(r.setItems(without(items, "m101")));
+  CHECK(r.current().name() != "m101");
+}
+
+TEST_CASE("setItems keeps the current item and ordering position", "[content]") {
+  auto items = makeItems(Item::Kind::Milkdrop, "m", 4);
+  Rotation r(items, false, 1);
+  r.advance();
+  CHECK_FALSE(r.setItems(without(items, "m103")));
+  CHECK(r.current().name() == "m101");
+  CHECK(r.advance().name() == "m102");
+  CHECK(r.advance().name() == "m100");
+}
+
+TEST_CASE("setItems never shows a removed item", "[content]") {
+  auto items = makeItems(Item::Kind::Milkdrop, "m", 5);
+  auto sh = makeItems(Item::Kind::Shader, "s", 3);
+  items.insert(items.end(), sh.begin(), sh.end());
+  Rotation r(items, true, 9);
+  r.setItems(without(without(items, "m102"), "s101"));
+  for (int i = 0; i < 100; ++i) {
+    const std::string n = r.advance().name();
+    REQUIRE(n != "m102");
+    REQUIRE(n != "s101");
+  }
+}
+
+TEST_CASE("setItems does not repeat the current item first in a shuffle", "[content]") {
+  for (uint32_t seed = 1; seed <= 30; ++seed) {
+    auto items = makeItems(Item::Kind::Milkdrop, "m", 3);
+    Rotation r(items, true, seed);
+    const std::string cur = r.current().name();
+    REQUIRE_FALSE(r.setItems(items));
+    REQUIRE(r.advance().name() != cur);
+  }
+}
+
+TEST_CASE("setItems from and to empty", "[content]") {
+  Rotation r({}, true, 1);
+  CHECK(r.setItems(makeItems(Item::Kind::Milkdrop, "m", 2)));
+  CHECK_FALSE(r.empty());
+  CHECK_NOTHROW(r.current());
+
+  CHECK(r.setItems({}));
+  CHECK(r.empty());
+  CHECK_THROWS_AS(r.current(), std::logic_error);
+  CHECK_FALSE(r.setItems({}));
+  CHECK(r.previous() == nullptr);
+}

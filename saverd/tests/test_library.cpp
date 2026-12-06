@@ -6,7 +6,9 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
+#include "content.hpp"
 #include "library.hpp"
 
 namespace fs = std::filesystem;
@@ -138,4 +140,82 @@ TEST_CASE("missing lists are empty", "[library]") {
   CHECK_FALSE(r.error);
   CHECK(r.library.favorites.empty());
   CHECK(r.library.hidden.empty());
+}
+
+namespace {
+
+std::vector<Item> poolItems() {
+  return {
+      {Item::Kind::Milkdrop, "/p/a.milk", "milkdrop:a.milk"},
+      {Item::Kind::Milkdrop, "/p/b.milk", "milkdrop:b.milk"},
+      {Item::Kind::Shader, "/s/c.glsl", "shader:bundled/c.glsl"},
+  };
+}
+
+std::vector<std::string> poolKeys(const PlayPool& p) {
+  std::vector<std::string> out;
+  for (const auto& i : p.items) out.push_back(i.key);
+  return out;
+}
+
+using Keys = std::vector<std::string>;
+
+} // namespace
+
+TEST_CASE("buildPool all minus hidden", "[library]") {
+  Library lib;
+  lib.hidden = {"milkdrop:b.milk"};
+  auto p = buildPool(poolItems(), lib, PlayMode::All);
+  CHECK(poolKeys(p) == Keys{"milkdrop:a.milk", "shader:bundled/c.glsl"});
+  CHECK(p.warnings.empty());
+}
+
+TEST_CASE("buildPool favorites minus hidden", "[library]") {
+  Library lib;
+  lib.favorites = {"milkdrop:a.milk", "milkdrop:b.milk", "gone:x"};
+  lib.hidden = {"milkdrop:b.milk"};
+  auto p = buildPool(poolItems(), lib, PlayMode::Favorites);
+  CHECK(poolKeys(p) == Keys{"milkdrop:a.milk"});
+  CHECK(p.warnings.empty());
+}
+
+TEST_CASE("buildPool key in both lists is hidden", "[library]") {
+  Library lib;
+  lib.favorites = {"milkdrop:a.milk", "shader:bundled/c.glsl"};
+  lib.hidden = {"milkdrop:a.milk"};
+  CHECK(poolKeys(buildPool(poolItems(), lib, PlayMode::All)) ==
+        Keys{"milkdrop:b.milk", "shader:bundled/c.glsl"});
+  CHECK(poolKeys(buildPool(poolItems(), lib, PlayMode::Favorites)) ==
+        Keys{"shader:bundled/c.glsl"});
+}
+
+TEST_CASE("buildPool empty favorites falls back to all with warning", "[library]") {
+  auto p = buildPool(poolItems(), Library{}, PlayMode::Favorites);
+  CHECK(poolKeys(p) == Keys{"milkdrop:a.milk", "milkdrop:b.milk", "shader:bundled/c.glsl"});
+  CHECK(p.warnings == Keys{"no-favorites"});
+}
+
+TEST_CASE("buildPool favorites matching nothing falls back to all", "[library]") {
+  Library lib;
+  lib.favorites = {"milkdrop:deleted.milk"};
+  auto p = buildPool(poolItems(), lib, PlayMode::Favorites);
+  CHECK(p.items.size() == 3);
+  CHECK(p.warnings == Keys{"no-favorites"});
+}
+
+TEST_CASE("buildPool hiding last favorite falls back to all", "[library]") {
+  Library lib;
+  lib.favorites = {"milkdrop:a.milk"};
+  lib.hidden = {"milkdrop:a.milk"};
+  auto p = buildPool(poolItems(), lib, PlayMode::Favorites);
+  CHECK(poolKeys(p) == Keys{"milkdrop:b.milk", "shader:bundled/c.glsl"});
+  CHECK(p.warnings == Keys{"no-favorites"});
+}
+
+TEST_CASE("buildPool all hidden yields empty pool without warning", "[library]") {
+  Library lib;
+  lib.hidden = {"milkdrop:a.milk", "milkdrop:b.milk", "shader:bundled/c.glsl"};
+  auto p = buildPool(poolItems(), lib, PlayMode::All);
+  CHECK(p.items.empty());
+  CHECK(p.warnings.empty());
 }

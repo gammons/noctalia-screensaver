@@ -64,3 +64,19 @@ LibraryLoad loadLibrary(const fs::path& path) {
   if (auto err = readList(root, "hidden", r.library.hidden)) return failure(*err);
   return r;
 }
+
+PlayPool buildPool(const std::vector<Item>& discovered, const Library& lib, PlayMode play) {
+  PlayPool pool;
+  for (const auto& item : discovered)
+    if (!lib.hidden.contains(item.key)) pool.items.push_back(item);
+  if (play != PlayMode::Favorites) return pool;
+
+  std::vector<Item> favorites;
+  for (const auto& item : pool.items)
+    if (lib.favorites.contains(item.key)) favorites.push_back(item);
+  if (favorites.empty())
+    pool.warnings.push_back("no-favorites");
+  else
+    pool.items = std::move(favorites);
+  return pool;
+}

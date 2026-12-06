@@ -98,13 +98,18 @@ ParseResult parseArgs(std::span<const std::string_view> args) {
       else if (val == "synthetic") o.audio = AudioMode::Synthetic;
       else if (val == "off") o.audio = AudioMode::Off;
       else return bad();
+    } else if (flag == "--play") {
+      if (val == "all") o.play = PlayMode::All;
+      else if (val == "favorites") o.play = PlayMode::Favorites;
+      else return bad();
     } else if (flag == "--preset-dir" || flag == "--shader-dir" || flag == "--bundled-shader-dir" ||
-               flag == "--socket" || flag == "--only" || flag == "--out") {
+               flag == "--socket" || flag == "--only" || flag == "--out" || flag == "--library") {
       std::string& dest = flag == "--preset-dir"           ? o.presetDir
                           : flag == "--shader-dir"         ? o.shaderDir
                           : flag == "--bundled-shader-dir" ? o.bundledShaderDir
                           : flag == "--socket"             ? o.socketPath
                           : flag == "--only"               ? o.only
+                          : flag == "--library"            ? o.libraryPath
                                                            : o.dumpDir;
       if (!expandHome(val, dest)) return fail("cannot expand ~ in " + std::string(flag) + ": HOME is not set");
       if (flag == "--socket") haveSocket = !dest.empty();
