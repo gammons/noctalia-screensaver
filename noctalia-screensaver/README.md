@@ -182,7 +182,7 @@ setting (or the theme colors) restarts the renderer.
 | Key | Default | Meaning |
 |---|---|---|
 | `mode` | `mixed` | `milkdrop`, `shaders` or `mixed` (rotate both; shaders about a third of the time) |
-| `play` | `all` | `all`, or `favorites` to rotate only the items you marked (see [Favorites](#favorites-and-hidden-items)); hidden items never play |
+| `play` | `all` | `all`, or `favorites` to rotate only the items you marked (see [Favorites](#favorites-hidden-items-and-audition-mode)); hidden items never play |
 | `preset_dir` | `~/.local/share/noctalia-screensaver/presets` | Folder searched recursively for `.milk` presets |
 | `shader_dir` | `""` | Extra folder of `.glsl` shaders, added to the bundled ones |
 | `preset_duration` | `60` | Seconds per item (10–3600) |
@@ -207,35 +207,29 @@ All commands go through `noctalia msg plugin gammons/noctalia-screensaver:daemon
 | Event | Effect |
 |---|---|
 | `preview show` | Full-screen preview overlay on the focused output (audition visuals without locking) |
-| `preview hide` | Hide the preview (Esc also closes it) |
+| `preview hide` | Hide the preview (Esc also closes it; clicks do not) |
 | `next` | Skip to the next preset or shader (takes effect at the next lock or preview when nothing is connected) |
-| `prev` | Go back to the previously shown item (hidden items are skipped) |
+| `prev` | Go back to the previously shown item (the last 20 are remembered; hidden ones are skipped) |
 | `favorite` | Toggle the current item as a favorite |
 | `hide` | Hide the current item: it never plays again and the next one starts |
 | `unhide-all` | Make every hidden item playable again |
 | `info` | Notify with the current item's name (also written to `<plugin data dir>/current`) |
 
 The plugin data dir is `~/.local/state/noctalia/plugins/data/gammons/noctalia-screensaver`.
+`<plugin data dir>/current` holds two lines: the item's name and its library key.
 
-### Favorites and hidden items
-
-`favorite` and `hide` act on the item currently showing and are saved in
-`<plugin data dir>/library.json`, which the plugin writes and `noctalia-saverd` reads:
-
-```json
-{ "version": 1, "favorites": ["milkdrop:Fractal/foo.milk"], "hidden": ["shader:bundled/plasma.glsl"] }
-```
-
-Items are identified by their path relative to the preset or shader folder. Set `play` to
-`favorites` to rotate only the favorites; with none (or none playable) everything that is not
-hidden plays and a notification says so. An item in both lists counts as hidden. If the file
-cannot be parsed, the plugin notifies, ignores it, and keeps a copy as `library.json.bad-<time>`
-the next time it saves. The bar tooltip shows ` ♥` for a favorite.
-Example binding for sway:
+Example bindings for sway:
 
 ```
 bindsym $mod+Shift+s exec noctalia msg plugin gammons/noctalia-screensaver:daemon all preview show
+bindsym $mod+Shift+n exec noctalia msg plugin gammons/noctalia-screensaver:daemon all next
+bindsym $mod+Shift+f exec noctalia msg plugin gammons/noctalia-screensaver:daemon all favorite
+bindsym $mod+Shift+x exec noctalia msg plugin gammons/noctalia-screensaver:daemon all hide
 ```
+
+`favorite`, `hide` and `prev` act on the item that is currently showing, so they are most
+useful while the preview is open or a lock is active. With nothing connected, the saved lists
+still change and apply the next time something plays.
 
 ## Bar widget & Control Center tile
 
@@ -244,7 +238,7 @@ current item, and the renderer's health.
 
 | | Left click | Right click | Shows |
 |---|---|---|---|
-| Bar widget (`:widget`) | Show the preview | Next item | A sparkles glyph; tooltip `Screensaver — <kind>: <name>`, or `Screensaver — starting…` before the first item. If the renderer is missing, crash-looping or failed, the glyph turns the theme's error color and the tooltip says why. Middle click keeps Noctalia's default (widget settings). |
+| Bar widget (`:widget`) | Show the preview | Next item | A sparkles glyph; tooltip `Screensaver — <kind>: <name>` (with ` ♥` appended for a favorite), or `Screensaver — starting…` before the first item. If the renderer is missing, crash-looping or failed, the glyph turns the theme's error color and the tooltip says why. Middle click keeps Noctalia's default (widget settings). |
 | Control Center tile (`:toggle`) | Toggle the preview | Next item | "Screensaver", lit while the preview is showing. On a renderer problem the label reads `Screensaver: <problem>`. |
 
 "Next item" (right click) only has something to skip while the renderer is drawing: with
@@ -273,13 +267,104 @@ replaces the default set (`wifi`, `bluetooth`, `caffeine`, `nightlight`, `notifi
 `power_profile`), so list the ones you want to keep and drop one to make room.
 
 The preview overlay covers the Control Center, so once it is showing, close it with Esc
-(the tile's click only toggles it on).
+(the tile's click only toggles it on). To favorite or hide items, see
+[audition keys](#audition-keys).
+
+## Favorites, hidden items and audition mode
+
+The preview doubles as an audition mode: watch the visuals, keep the ones you like and get rid
+of the ones you don't. Nothing here appears on the lock screen, which takes no input from the
+plugin.
 
 ### Audition keys
 
-The preview shows a small heads-up display (bottom left) with the current item. Click the
-preview once to give it keyboard focus, then: `F` toggles favorite, `X` hides the item,
-`←` / `→` go to the previous / next item, `Esc` closes. The display fades after 3 s without keys.
+Open the preview (bar button, Control Center tile, or
+`noctalia msg plugin gammons/noctalia-screensaver:daemon all preview show`). A small heads-up
+display at the bottom left shows the current item's name, kind and a ♥ when it is a favorite.
+Noctalia only delivers keys to the visuals after a click, so **click the visuals once**; until
+then the display says "Click to use keys". After that:
+
+| Key | Action |
+|---|---|
+| `F` | Toggle favorite |
+| `X` | Hide the item; the next one starts |
+| `←` | Previous item |
+| `→` | Next item |
+| `Esc` | Close the preview |
+
+Clicks never close the preview, so clicking again is harmless. Esc (or `preview hide`) is the
+way out. A held key repeats at most about three times a second. The display shows a short
+confirmation ("Favorited", "Hidden", …) and fades after 3 s without keys; any key brings it
+back. Each time the preview opens it needs a new click.
+
+### Play setting
+
+The `play` setting ([Settings](#settings)) is `all` or `favorites` ("Favorites only"). It
+applies to the lock screen and the preview alike:
+
+- **All:** everything the `mode` allows, except hidden items.
+- **Favorites only:** only favorites (that are not hidden). If none of your favorites can
+  play (you have none, or the files are gone), everything that is not hidden plays instead and
+  you get one notification, "No favorites yet — playing everything".
+
+Hidden items never play in either mode. Changing `play` restarts the renderer; favoriting,
+hiding and `unhide-all` take effect immediately. If you hide everything, nothing is playable:
+the bar widget and tile show the error state and the screen is black until you run `unhide-all`.
+
+### New item on every lock and preview
+
+Every new lock, and every preview open, starts on a new item instead of resuming the old one
+(a lock or preview counts as new when the first frame request comes at least 10 seconds after
+the previous one). Within a session items still rotate every `preset_duration` seconds.
+
+### Undoing hide
+
+There is no browsing UI. Run
+
+```sh
+noctalia msg plugin gammons/noctalia-screensaver:daemon all unhide-all
+```
+
+to make every hidden item playable again, or remove single entries from the `hidden` list in
+[`library.json`](#libraryjson). Favorites are toggled: press `F` on a favorite to remove it.
+
+### library.json
+
+Favorites and hidden items live in
+`~/.local/state/noctalia/plugins/data/gammons/noctalia-screensaver/library.json`, so they
+survive restarts, reinstalls and plugin updates. The plugin writes it (atomically) and
+`noctalia-saverd` only reads it:
+
+```json
+{
+  "version": 1,
+  "favorites": ["milkdrop:Fractal/foo.milk", "shader:bundled/aurora.glsl"],
+  "hidden": ["shader:bundled/plasma.glsl"]
+}
+```
+
+Item keys are stable identities:
+
+| Item | Key |
+|---|---|
+| MilkDrop preset | `milkdrop:<path relative to preset_dir>`, `/` separators |
+| Bundled shader | `shader:bundled/<file name>` |
+| Shader from `shader_dir` | `shader:user/<path relative to shader_dir>` |
+
+The renderer prints the current key as an `itemkey` status line and in the second line of the
+`current` file, which is the easiest way to copy one. Keys for files that no longer exist stay
+in the file but are ignored. An item in both lists counts as hidden. Moving or renaming a
+preset or the preset folder changes its key, so its favorite or hidden mark no longer applies.
+
+You can edit the file by hand. Keep `"version": 1` and make `favorites` and `hidden` arrays of
+strings; anything else makes the file invalid. An invalid file is ignored (nothing is
+favorited or hidden), you get a notification, and the next change you make in the plugin first
+renames the bad file to `library.json.bad-<time>`, so you can recover your edits. The plugin
+reads the file only when it starts, and its next save overwrites hand edits made in between, so
+after editing reload the plugin (`noctalia msg plugins disable gammons/noctalia-screensaver`,
+then `enable`).
+
+The bar widget's tooltip ends with ♥ when the current item is a favorite.
 
 ## Writing shaders
 
@@ -324,8 +409,8 @@ noctalia-saverd --only my.glsl --size 1280x720 --dump-frames 30 --out /tmp/frame
 ## Troubleshooting
 
 Logs: the plugin relays the renderer's `warn` and `fatal` status lines, `ready`, and any
-output it cannot parse to the Noctalia log. Per-item `item` status lines (the current
-preset or shader) are not logged. If Noctalia runs as a systemd user service, use
+output it cannot parse to the Noctalia log. Per-item `item` and `itemkey` status lines
+(the current preset or shader and its library key) are not logged. If Noctalia runs as a systemd user service, use
 `journalctl --user -u noctalia -f`; otherwise look wherever your session starts Noctalia logs
 to. Lines start with `saverd:`. Some warnings also raise a notification, as noted below.
 
@@ -336,6 +421,9 @@ to. Lines start with `saverd:`. Some warnings also raise a notification, as note
 | `warn pipewire-unavailable` | Cannot open the audio monitor stream. The synthetic signal is used. Check that PipeWire is running. Notifies once. |
 | `warn item-failed <name>` | A preset or shader failed to load or compile and was skipped for this run. Log only. |
 | `warn item-failed all` | Every preset and shader failed, so the screen is black. The bar widget and tile show the error state ("no playable presets or shaders") and you get an error notification; the renderer keeps running. Likely causes: the binary was built with a different install prefix so the bundled shaders are not found (rebuild with `scripts/install.sh`), or `mode = milkdrop` with an empty `preset_dir` and no `shader_dir` shaders. Fix it, then restart the renderer (`pkill noctalia-saverd`). |
+| `warn no-favorites` | `play = favorites`, but none of your favorites can play. Everything that is not hidden plays instead. Favorite something with `F` in the preview, or set `play` back to `all`. Notifies once. |
+| `warn library-invalid <detail>` | `library.json` could not be read or has the wrong shape (see [library.json](#libraryjson)), so nothing is favorited or hidden. Log only; the plugin's own check notifies. Fix the file or delete it. |
+| `itemkey <key>` | Not a problem: printed after every `item` line with the item's library key. Copy it into `library.json`. Not logged by the plugin. |
 | `fatal gpu` | EGL/OpenGL initialisation failed. The service does not retry. Check Mesa and your render node permissions; see the env hooks below. |
 | `fatal socket` | The socket in the plugin data dir could not be created or locked. Like `fatal args` and `fatal gpu`, the service stops retrying until the plugin is reloaded. |
 | `fatal args` | The renderer rejected a setting (out of range value). Fix it in the plugin settings; the service does not retry until the plugin reloads, which changing a setting does. |
@@ -351,6 +439,10 @@ Other problems:
 - **Border around the visuals:** the three `background*` lines are missing.
 - **Visuals cover only part of the screen:** `box_width`/`box_height` and the canvas
   `width`/`height` do not match the output's logical size.
+- **F, X and the arrow keys do nothing in the preview:** click the visuals once first (the
+  display says "Click to use keys" until you do). The click only focuses; it never closes the
+  preview. Esc closes it.
+- **Everything is black after hiding items:** you hid all of them. Run `unhide-all`.
 - **Repeated crashes:** after 5 crashes within 2 minutes the service stops and notifies.
   Read the log, then reload the plugin.
 - **Binary not found:** the notification says so; install it or set `saverd_path`. The bar
@@ -361,6 +453,10 @@ Debug environment variables for `noctalia-saverd` (not needed normally):
 `SAVERD_FORCE_GBM=1` skips the surfaceless EGL platform and uses GBM, `SAVERD_NO_PBUFFER=1`
 makes the GL context surfaceless instead of current on a pbuffer. Set them in the
 environment Noctalia is started from.
+
+If you run `noctalia-saverd` by hand, it reacts to signals: `SIGUSR1` skips to the next item,
+`SIGUSR2` goes back to the previous one, and `SIGHUP` re-reads the library given with
+`--library <path>` (`--play all|favorites` picks the rotation). The plugin sends these itself.
 
 ## License
 

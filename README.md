@@ -37,6 +37,7 @@ the six bundled, original ones.</sub>
 - Never captures the screen; if the renderer is missing or crashes you get the plain lock screen
 - Brightness cap for OLED panels, theme colors passed to shaders, configurable resolution and FPS
 - Preview overlay, bar widget and Control Center tile to audition and skip visuals
+- Favorite or hide visuals with a keypress while previewing, and optionally play favorites only
 - Validates your `[idle]` config and tells you when the timings would hide the visuals
 
 ## Requirements
@@ -130,6 +131,25 @@ Optional. The bar widget (`gammons/noctalia-screensaver:widget`) and the Control
 renderer has a problem. Left click shows the preview, right click skips to the next item. See
 [the plugin docs](noctalia-screensaver/README.md#bar-widget--control-center-tile) for the
 config.
+
+## Favorites and hiding
+
+Open the preview, **click the visuals once** to enable keys (the display says "Click to use
+keys"), then:
+
+| Key | Action |
+|---|---|
+| `F` | Toggle favorite (♥) |
+| `X` | Hide the item; it never plays again |
+| `←` / `→` | Previous / next item |
+| `Esc` | Close the preview (clicks never close it) |
+
+Set the **Play** setting to "Favorites only" to rotate just your favorites (with none, everything
+plays and you are told once). Hidden items never play; the `unhide-all` IPC event brings them
+back. Every lock and every preview starts on a new item. The lists live in
+`~/.local/state/noctalia/plugins/data/gammons/noctalia-screensaver/library.json`. Everything
+else, including IPC events for keybinds (`favorite`, `hide`, `prev`, `unhide-all`), is in the
+[plugin docs](noctalia-screensaver/README.md#favorites-hidden-items-and-audition-mode).
 
 ## How it works
 
