@@ -3,14 +3,14 @@
 # service (daemon) -> supervises noctalia-saverd, which renders the visuals and
 #                     serves them over the ui.pixelStream socket protocol
 # desktop_widget   -> canvas: shows the stream; place it first in [lockscreen_widgets]
-# layer (preview)  -> full-screen preview overlay; any click or key dismisses it
+# layer (preview)  -> full-screen preview overlay and audition HUD; click once to focus, Esc closes
 # widget           -> bar glyph: click previews, right click skips to the next item
 # shortcut (toggle)-> Control Center tile: click toggles the preview, right click skips
 
 id = "gammons/noctalia-screensaver"
 name = "Screensaver"
 version = "0.3.0"
-plugin_api = 50
+plugin_api = 52
 author = "gammons"
 license = "MIT"
 dependencies = ["noctalia-saverd", "libprojectm (optional)"]

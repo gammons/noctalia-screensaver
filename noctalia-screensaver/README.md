@@ -207,7 +207,7 @@ All commands go through `noctalia msg plugin gammons/noctalia-screensaver:daemon
 | Event | Effect |
 |---|---|
 | `preview show` | Full-screen preview overlay on the focused output (audition visuals without locking) |
-| `preview hide` | Hide the preview; any key or click also dismisses it |
+| `preview hide` | Hide the preview (Esc also closes it) |
 | `next` | Skip to the next preset or shader (takes effect at the next lock or preview when nothing is connected) |
 | `prev` | Go back to the previously shown item (hidden items are skipped) |
 | `favorite` | Toggle the current item as a favorite |
@@ -272,8 +272,14 @@ The Home tab shows at most 6 shortcuts, and declaring any `[[control_center.shor
 replaces the default set (`wifi`, `bluetooth`, `caffeine`, `nightlight`, `notification`,
 `power_profile`), so list the ones you want to keep and drop one to make room.
 
-The preview overlay covers the Control Center, so once it is showing, any click or key
-dismisses it (the tile's click only toggles it on).
+The preview overlay covers the Control Center, so once it is showing, close it with Esc
+(the tile's click only toggles it on).
+
+### Audition keys
+
+The preview shows a small heads-up display (bottom left) with the current item. Click the
+preview once to give it keyboard focus, then: `F` toggles favorite, `X` hides the item,
+`←` / `→` go to the previous / next item, `Esc` closes. The display fades after 3 s without keys.
 
 ## Writing shaders
 

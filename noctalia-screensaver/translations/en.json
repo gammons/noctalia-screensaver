@@ -123,6 +123,15 @@
     },
     "unhidden_none": "No hidden items to restore."
   },
+  "hud": {
+    "starting": "Starting…",
+    "focus": "Click to use keys",
+    "hint": "F ♥   X hide   ← →   Esc",
+    "kind": {
+      "milkdrop": "MilkDrop",
+      "shader": "Shader"
+    }
+  },
   "flash": {
     "no_item": "No item yet",
     "favorited": "Favorited",
