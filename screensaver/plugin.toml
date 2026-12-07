@@ -7,14 +7,14 @@
 # widget           -> bar glyph: click previews, right click skips to the next item
 # shortcut (toggle)-> Control Center tile: click toggles the preview, right click skips
 
-id = "gammons/noctalia-screensaver"
+id = "gammons/screensaver"
 name = "Screensaver"
-version = "0.3.0"
+version = "0.4.0"
 plugin_api = 52
 author = "gammons"
 license = "MIT"
 dependencies = ["noctalia-saverd", "libprojectm (optional)"]
-tags = ["lockscreen", "visualizer", "screensaver"]
+tags = ["animation", "music", "audio"]
 icon = "device-desktop"
 description = "MilkDrop and GLSL music visuals on the lock screen, rendered by noctalia-saverd."
 

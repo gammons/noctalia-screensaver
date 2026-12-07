@@ -51,6 +51,13 @@ local function warnOnce(code, key, subst)
   noctalia.notify(TITLE, noctalia.tr(key, subst))
 end
 
+local migrated, migrateError = library.migrate()
+if migrated ~= nil then
+  noctalia.log(migrated)
+elseif migrateError ~= nil then
+  noctalia.log("library migration: " .. migrateError)
+end
+
 local lib, libraryError = library.load()
 local currentKind = nil
 local currentName = nil

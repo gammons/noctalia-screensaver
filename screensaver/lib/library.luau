@@ -10,6 +10,42 @@ function M.path()
   return noctalia.pluginDataDir() .. "/library.json"
 end
 
+local OLD_ID_DIR = "gammons/noctalia-screensaver"
+local NEW_ID_DIR = "gammons/screensaver"
+
+-- The plugin used to be gammons/noctalia-screensaver. Copy its library.json into
+-- the new data dir once; the old file is left in place. Returns a log line when
+-- something was copied, or nil, and an error string when the copy failed.
+function M.migrate()
+  local dir = noctalia.pluginDataDir()
+  if dir == nil or string.sub(dir, -#NEW_ID_DIR) ~= NEW_ID_DIR then
+    return nil
+  end
+  local newPath = dir .. "/library.json"
+  if noctalia.fileExists(newPath) then
+    return nil
+  end
+  local oldPath = string.sub(dir, 1, #dir - #NEW_ID_DIR) .. OLD_ID_DIR .. "/library.json"
+  if not noctalia.fileExists(oldPath) then
+    return nil
+  end
+  local raw, readErr = noctalia.readFile(oldPath)
+  if raw == nil then
+    return nil, "cannot read " .. oldPath .. ": " .. tostring(readErr)
+  end
+  local tmp = newPath .. ".tmp"
+  local ok, writeErr = noctalia.writeFile(tmp, raw)
+  if not ok then
+    return nil, "cannot write " .. tmp .. ": " .. tostring(writeErr)
+  end
+  local renamed, renameErr = noctalia.renameFile(tmp, newPath)
+  if not renamed then
+    noctalia.removeFile(tmp)
+    return nil, "cannot rename " .. tmp .. ": " .. tostring(renameErr)
+  end
+  return "migrated library.json from " .. OLD_ID_DIR
+end
+
 local function setOf(list)
   if list == nil then
     return {}

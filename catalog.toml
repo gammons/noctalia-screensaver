@@ -1,12 +1,12 @@
 [[plugin]]
-id           = "gammons/noctalia-screensaver"
+id           = "gammons/screensaver"
 name         = "Screensaver"
-version      = "0.3.0"
+version      = "0.4.0"
 author       = "gammons"
 license      = "MIT"
 icon         = "device-desktop"
 description  = "MilkDrop and GLSL music visuals on the lock screen, rendered by noctalia-saverd."
 deprecated   = false
 plugin_api   = 52
-tags         = ["lockscreen", "visualizer", "screensaver"]
+tags         = ["animation", "music", "audio"]
 dependencies = ["noctalia-saverd", "libprojectm (optional)"]

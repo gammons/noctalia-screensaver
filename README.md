@@ -57,7 +57,7 @@ git clone https://github.com/gammons/noctalia-screensaver.git
 cd noctalia-screensaver
 scripts/install.sh                                   # build, install noctalia-saverd to ~/.local, link the plugin
 scripts/fetch-presets.sh                             # download the Cream of the Crop MilkDrop presets
-noctalia msg plugins enable gammons/noctalia-screensaver
+noctalia msg plugins enable gammons/screensaver
 ```
 
 Alternatively, add this repository as a Noctalia plugin source and enable the plugin from it.
@@ -67,19 +67,25 @@ Noctalia's `PATH`). Use that flag rather than plain `scripts/install.sh`: the pl
 links the plugin into `~/.local/share/noctalia/plugins`, and Noctalia's local data dir
 outranks every source, so the link would shadow the source copy and updates would never apply.
 If you already ran the plain script, remove the link first:
-`rm ~/.local/share/noctalia/plugins/noctalia-screensaver`.
+`rm ~/.local/share/noctalia/plugins/screensaver`.
 
 ```sh
 git clone https://github.com/gammons/noctalia-screensaver.git && cd noctalia-screensaver
 scripts/install.sh --renderer-only
 noctalia msg plugins source add gammons git https://github.com/gammons/noctalia-screensaver
-noctalia msg plugins enable gammons/noctalia-screensaver
+noctalia msg plugins enable gammons/screensaver
 ```
+
+**Upgrading from 0.3:** the plugin id changed from `gammons/noctalia-screensaver` to
+`gammons/screensaver`. `scripts/install.sh` replaces the old plugin link, and the plugin copies
+your favorites and hidden items over on first start. Replace the old id with the new one in
+your widget configs (`type = "gammons/screensaver:canvas"`, and so on) and disable the old
+plugin id (`noctalia msg plugins disable gammons/noctalia-screensaver`).
 
 Then set up the lock screen and idle timeline below. Try the visuals right away without locking:
 
 ```sh
-noctalia msg plugin gammons/noctalia-screensaver:daemon all preview show
+noctalia msg plugin gammons/screensaver:daemon all preview show
 ```
 
 ## Lock screen setup
@@ -89,7 +95,7 @@ size, for example in `~/.config/noctalia/screensaver.toml`:
 
 ```toml
 [lockscreen_widgets.widget.screensaver]
-type = "gammons/noctalia-screensaver:canvas"
+type = "gammons/screensaver:canvas"
 output = "DP-2"          # your connector
 cx = 1920.0              # half the output's logical width
 cy = 1080.0              # half the output's logical height
@@ -106,7 +112,7 @@ background_radius = 0.0
 The widget does not appear unless it is listed first in that file's
 `[lockscreen_widgets] widget_order` (and `enabled = true`); the easiest way is
 `noctalia msg lockscreen-widgets-edit`. See the
-[detailed lock screen setup](noctalia-screensaver/README.md#lock-screen-setup) for multiple
+[detailed lock screen setup](screensaver/README.md#lock-screen-setup) for multiple
 monitors and the exact `settings.toml` edit.
 
 ## Idle timeline
@@ -126,10 +132,10 @@ locked_timeout = 900   # idle seconds until screen off while locked (visuals run
 
 ## Bar widget & Control Center tile
 
-Optional. The bar widget (`gammons/noctalia-screensaver:widget`) and the Control Center tile
-(`gammons/noctalia-screensaver:toggle`) show the current preset or shader and turn red when the
+Optional. The bar widget (`gammons/screensaver:widget`) and the Control Center tile
+(`gammons/screensaver:toggle`) show the current preset or shader and turn red when the
 renderer has a problem. Left click shows the preview, right click skips to the next item. See
-[the plugin docs](noctalia-screensaver/README.md#bar-widget--control-center-tile) for the
+[the plugin docs](screensaver/README.md#bar-widget--control-center-tile) for the
 config.
 
 ## Favorites and hiding
@@ -148,9 +154,9 @@ Set the **Play** setting to "Favorites only" to rotate just your favorites (with
 plays and you are told once). Hidden items never play; the `unhide-all` IPC event brings them
 back. A lock or preview that starts after the screensaver has been idle for at least 10 s
 begins on a new item. The lists live in
-`~/.local/state/noctalia/plugins/data/gammons/noctalia-screensaver/library.json`. Everything
+`~/.local/state/noctalia/plugins/data/gammons/screensaver/library.json`. Everything
 else, including IPC events for keybinds (`favorite`, `hide`, `prev`, `unhide-all`), is in the
-[plugin docs](noctalia-screensaver/README.md#favorites-hidden-items-and-audition-mode).
+[plugin docs](screensaver/README.md#favorites-hidden-items-and-audition-mode).
 
 ## How it works
 
@@ -165,14 +171,14 @@ capture stops about two seconds later. Unlocking removes the widget and closes t
 Drop Shadertoy-style `.glsl` files that define `mainImage(out vec4, in vec2)` into a folder
 and point the `shader_dir` setting at it. Available uniforms are `iTime`, `iResolution`,
 `iFrame`, `uAudio` (bass, mid, treble, level) and `uPalette[4]` (the Noctalia theme); see
-[Writing shaders](noctalia-screensaver/README.md#writing-shaders).
+[Writing shaders](screensaver/README.md#writing-shaders).
 
 ## Documentation
 
-[`noctalia-screensaver/README.md`](noctalia-screensaver/README.md) is the detailed reference:
+[`screensaver/README.md`](screensaver/README.md) is the detailed reference:
 settings, IPC and keybinds, shader authoring and troubleshooting. Repository layout:
 
-- `noctalia-screensaver/` – the Noctalia plugin (service, lock screen canvas widget, preview layer)
+- `screensaver/` – the Noctalia plugin (service, lock screen canvas widget, preview layer)
 - `saverd/` – `noctalia-saverd`, the C++20 renderer the plugin supervises
 - `scripts/` – `install.sh` and `fetch-presets.sh`
 - `catalog.toml` – plugin source index for Noctalia

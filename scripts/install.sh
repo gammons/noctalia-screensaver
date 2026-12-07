@@ -22,7 +22,8 @@ done
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 prefix="$HOME/.local"
-plugin_link="$HOME/.local/share/noctalia/plugins/noctalia-screensaver"
+plugin_link="$HOME/.local/share/noctalia/plugins/screensaver"
+old_plugin_link="$HOME/.local/share/noctalia/plugins/noctalia-screensaver"
 
 if [ "$link_plugin" = 1 ] && [ -e "$plugin_link" ] && [ ! -L "$plugin_link" ]; then
   echo "error: $plugin_link exists and is not a symlink; refusing to overwrite it." >&2
@@ -40,7 +41,14 @@ cmake --install "$repo/build" --prefix "$prefix"
 
 if [ "$link_plugin" = 1 ]; then
   mkdir -p "$(dirname "$plugin_link")"
-  ln -sfn "$repo/noctalia-screensaver" "$plugin_link"
+  ln -sfn "$repo/screensaver" "$plugin_link"
+fi
+
+# The plugin id used to be gammons/noctalia-screensaver; drop the old link when
+# it points into this checkout so the two copies do not both load.
+if [ -L "$old_plugin_link" ] && [ "$(readlink "$old_plugin_link")" = "$repo/noctalia-screensaver" ]; then
+  rm "$old_plugin_link"
+  echo "Removed the old plugin link $old_plugin_link"
 fi
 
 # The binary is replaced on disk, but a running renderer keeps the old one;
@@ -52,19 +60,19 @@ fi
 echo
 if [ "$link_plugin" = 1 ]; then
   echo "Installed noctalia-saverd to $prefix/bin and linked the plugin:"
-  echo "  $plugin_link -> $repo/noctalia-screensaver"
+  echo "  $plugin_link -> $repo/screensaver"
   echo
   echo "Enable the plugin with:"
-  echo "  noctalia msg plugins enable gammons/noctalia-screensaver"
+  echo "  noctalia msg plugins enable gammons/screensaver"
   echo
   echo "Then fetch MilkDrop presets with scripts/fetch-presets.sh and set up the lock"
-  echo "screen widget as described in noctalia-screensaver/README.md."
+  echo "screen widget as described in screensaver/README.md."
 else
   echo "Installed noctalia-saverd to $prefix/bin (plugin not linked: --renderer-only)."
   echo
   echo "Enable the plugin from your plugin source with:"
-  echo "  noctalia msg plugins enable gammons/noctalia-screensaver"
+  echo "  noctalia msg plugins enable gammons/screensaver"
   echo
   echo "Then fetch MilkDrop presets with scripts/fetch-presets.sh and set up the lock"
-  echo "screen widget as described in noctalia-screensaver/README.md."
+  echo "screen widget as described in screensaver/README.md."
 fi

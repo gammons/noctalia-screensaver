@@ -39,13 +39,13 @@ request (for example while the screen is off) and restarts with the next one.
 ```sh
 git clone https://github.com/gammons/noctalia-screensaver.git && cd noctalia-screensaver
 scripts/install.sh
-noctalia msg plugins enable gammons/noctalia-screensaver
+noctalia msg plugins enable gammons/screensaver
 ```
 
 `scripts/install.sh` configures a Release build with `CMAKE_INSTALL_PREFIX=$HOME/.local`,
 installs `noctalia-saverd` to `~/.local/bin` and the bundled shaders to
-`~/.local/share/noctalia-saverd/shaders`, and symlinks `noctalia-screensaver/` to
-`~/.local/share/noctalia/plugins/noctalia-screensaver`. It replaces an existing symlink at
+`~/.local/share/noctalia-saverd/shaders`, and symlinks `screensaver/` to
+`~/.local/share/noctalia/plugins/screensaver`. It replaces an existing symlink at
 that path but refuses to overwrite a real directory.
 
 If you install the plugin from a Noctalia plugin source instead
@@ -53,7 +53,7 @@ If you install the plugin from a Noctalia plugin source instead
 run `scripts/install.sh --renderer-only`: it builds and installs only `noctalia-saverd` and
 skips the symlink, which would otherwise shadow the source's copy (Noctalia's local data dir
 outranks every source). If you already ran the plain script, remove that link first:
-`rm ~/.local/share/noctalia/plugins/noctalia-screensaver`.
+`rm ~/.local/share/noctalia/plugins/screensaver`.
 
 The bundled shader directory is baked into the binary at configure time from the install
 prefix. If you build by hand, configure with the prefix you install to, or the renderer
@@ -98,7 +98,7 @@ Noctalia's lock screen shows widgets from `[lockscreen_widgets]`. Add the canvas
 
 ```toml
 [lockscreen_widgets.widget.screensaver]
-type = "gammons/noctalia-screensaver:canvas"
+type = "gammons/screensaver:canvas"
 output = "DP-2"          # your connector
 cx = 1920.0              # half the output's logical width
 cy = 1080.0              # half the output's logical height
@@ -176,7 +176,7 @@ if the screen-off's effective locked timeout (`locked_timeout`, or `timeout` whe
 
 ## Settings
 
-Open them with `noctalia msg settings-open-plugin gammons/noctalia-screensaver`. Changing a
+Open them with `noctalia msg settings-open-plugin gammons/screensaver`. Changing a
 setting (or the theme colors) restarts the renderer.
 
 | Key | Default | Meaning |
@@ -202,7 +202,7 @@ so native 4K cannot be streamed; that is why the render size tops out at 2560×1
 
 ## Keybinds and IPC
 
-All commands go through `noctalia msg plugin gammons/noctalia-screensaver:daemon all <event>`:
+All commands go through `noctalia msg plugin gammons/screensaver:daemon all <event>`:
 
 | Event | Effect |
 |---|---|
@@ -215,16 +215,16 @@ All commands go through `noctalia msg plugin gammons/noctalia-screensaver:daemon
 | `unhide-all` | Make every hidden item playable again |
 | `info` | Notify with the current item's name (also written to `<plugin data dir>/current`) |
 
-The plugin data dir is `~/.local/state/noctalia/plugins/data/gammons/noctalia-screensaver`.
+The plugin data dir is `~/.local/state/noctalia/plugins/data/gammons/screensaver`.
 `<plugin data dir>/current` holds two lines: the item's name and its library key.
 
 Example bindings for sway:
 
 ```
-bindsym $mod+Shift+s exec noctalia msg plugin gammons/noctalia-screensaver:daemon all preview show
-bindsym $mod+Shift+n exec noctalia msg plugin gammons/noctalia-screensaver:daemon all next
-bindsym $mod+Shift+f exec noctalia msg plugin gammons/noctalia-screensaver:daemon all favorite
-bindsym $mod+Shift+x exec noctalia msg plugin gammons/noctalia-screensaver:daemon all hide
+bindsym $mod+Shift+s exec noctalia msg plugin gammons/screensaver:daemon all preview show
+bindsym $mod+Shift+n exec noctalia msg plugin gammons/screensaver:daemon all next
+bindsym $mod+Shift+f exec noctalia msg plugin gammons/screensaver:daemon all favorite
+bindsym $mod+Shift+x exec noctalia msg plugin gammons/screensaver:daemon all hide
 ```
 
 `favorite`, `hide` and `prev` act on the item that is currently showing, so they are most
@@ -252,14 +252,14 @@ Add-widget picker):
 end = [ "screensaver", "clock" ]   # wherever you want it
 
 [widget.screensaver]
-type = "gammons/noctalia-screensaver:widget"
+type = "gammons/screensaver:widget"
 ```
 
 Add the tile from Settings → Control Center → Shortcuts, or in the config:
 
 ```toml
 [[control_center.shortcuts]]
-type = "gammons/noctalia-screensaver:toggle"
+type = "gammons/screensaver:toggle"
 ```
 
 The Home tab shows at most 6 shortcuts, and declaring any `[[control_center.shortcuts]]`
@@ -279,7 +279,7 @@ plugin.
 ### Audition keys
 
 Open the preview (bar button, Control Center tile, or
-`noctalia msg plugin gammons/noctalia-screensaver:daemon all preview show`). A small heads-up
+`noctalia msg plugin gammons/screensaver:daemon all preview show`). A small heads-up
 display at the bottom left shows the current item's name, kind and a ♥ when it is a favorite.
 Noctalia only delivers keys to the visuals after a click, so **click the visuals once**; until
 then the display says "Click to use keys". After that:
@@ -324,7 +324,7 @@ the previous one). Within a session items still rotate every `preset_duration` s
 There is no browsing UI. Run
 
 ```sh
-noctalia msg plugin gammons/noctalia-screensaver:daemon all unhide-all
+noctalia msg plugin gammons/screensaver:daemon all unhide-all
 ```
 
 to make every hidden item playable again, or remove single entries from the `hidden` list in
@@ -334,7 +334,7 @@ to make every hidden item playable again, or remove single entries from the `hid
 ### library.json
 
 Favorites and hidden items live in
-`~/.local/state/noctalia/plugins/data/gammons/noctalia-screensaver/library.json`, so they
+`~/.local/state/noctalia/plugins/data/gammons/screensaver/library.json`, so they
 survive restarts, reinstalls and plugin updates. The plugin writes it (atomically) and
 `noctalia-saverd` only reads it:
 
@@ -369,7 +369,7 @@ invalid file is ignored (nothing is favorited or hidden), you get a notification
 change you make in the plugin first renames the bad file to `library.json.bad-<time>`, so you
 can recover your edits. The plugin reads the file only when it starts, and its next save
 overwrites hand edits made in between, so after editing reload the plugin
-(`noctalia msg plugins disable gammons/noctalia-screensaver`, then `enable`).
+(`noctalia msg plugins disable gammons/screensaver`, then `enable`).
 
 The bar widget's tooltip ends with ♥ when the current item is a favorite.
 
@@ -456,7 +456,7 @@ Other problems:
   Read the log, then reload the plugin.
 - **Binary not found:** the notification says so; install it or set `saverd_path`. The bar
   widget turns red with the same message. After installing it, reload the plugin
-  (`noctalia msg plugins disable gammons/noctalia-screensaver`, then `enable`).
+  (`noctalia msg plugins disable gammons/screensaver`, then `enable`).
 
 Debug environment variables for `noctalia-saverd` (not needed normally):
 `SAVERD_FORCE_GBM=1` skips the surfaceless EGL platform and uses GBM, `SAVERD_NO_PBUFFER=1`
