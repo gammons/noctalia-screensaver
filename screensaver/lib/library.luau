@@ -36,6 +36,7 @@ function M.migrate()
   local tmp = newPath .. ".tmp"
   local ok, writeErr = noctalia.writeFile(tmp, raw)
   if not ok then
+    noctalia.removeFile(tmp)
     return nil, "cannot write " .. tmp .. ": " .. tostring(writeErr)
   end
   local renamed, renameErr = noctalia.renameFile(tmp, newPath)
