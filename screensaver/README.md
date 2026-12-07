@@ -1,40 +1,60 @@
-# Noctalia Screensaver
+# Screensaver
 
-## What it does
+Plays MilkDrop presets and GLSL shaders on Noctalia's lock screen, behind the login box,
+reacting to system audio. A small renderer, `noctalia-saverd`, does the drawing; this plugin
+supervises it and streams its frames into the lock screen.
 
 ![MilkDrop preset "flexi - color strike aaa" playing](screenshots/color-strike.webp)
 
-Plays MilkDrop presets (via [projectM](https://github.com/projectM-visualizer/projectm))
-and GLSL shaders on Noctalia's lock screen, behind the login box. Walk away, the session
-locks with visuals playing; press a key and the login box appears on top of them.
-Visuals react to system audio and keep moving on a synthetic signal when nothing is
-playing.
+## Plugin
 
-How it works: Noctalia's idle logic locks the session. The lock screen instantiates a
-canvas widget from this plugin, which connects to the Unix socket of `noctalia-saverd`, a
-small renderer that the plugin's service supervises. The renderer produces a frame only
-when Noctalia asks for one. When the screen turns off Noctalia stops requesting frames, so
-the renderer goes idle. When you unlock, the widget disappears, the connection closes and
-the renderer idles again. If the renderer is missing or crashes, you get the plain lock
-screen.
+| Field | Value |
+| --- | --- |
+| ID | `gammons/screensaver` |
+| Entries | Service: `daemon`; desktop widget: `canvas`; layer: `preview`; bar widget: `widget`; shortcut: `toggle` |
 
-The renderer never captures the screen. PipeWire capture (system audio) runs only while a
-client is connected and still requesting frames: it stops about 2 seconds after the last
-request (for example while the screen is off) and restarts with the next one.
+- `daemon` supervises the renderer and answers the IPC events below.
+- `canvas` is the lock screen widget that shows the stream.
+- `preview` is a full-screen overlay for auditioning visuals without locking.
+- `widget` is an optional bar glyph; `toggle` is an optional Control Center tile.
 
 ## Requirements
 
-- Noctalia ≥ 5.5 (plugin API 50)
-- A GPU with Mesa EGL and OpenGL 3.3 (tested on AMD)
-- PipeWire (without it the visuals use a synthetic audio signal)
-- Optional: libprojectM 4 for MilkDrop presets. On Arch: `pacman -S libprojectm` (4.1.x
-  in `extra`; the `projectm` package is the old 3.x app and does not work). Without
-  libprojectM, `noctalia-saverd` builds shaders-only.
-- To build: CMake ≥ 3.24, Ninja, a C++20 compiler, and the development packages for
-  EGL/GBM/epoxy/PipeWire (and projectM, if wanted), and `git` with network access: the
-  first configure fetches Catch2 and stb. CMake tells you what is missing.
+- **`noctalia-saverd`**, the companion renderer. Plugins cannot ship compiled code, so you
+  build it once from the [project repository](https://github.com/gammons/noctalia-screensaver).
+  It needs no sudo and installs to `~/.local/bin`, which the plugin finds even when it is
+  not on Noctalia's `PATH`:
 
-## Install
+  ```sh
+  git clone https://github.com/gammons/noctalia-screensaver.git
+  cd noctalia-screensaver
+  scripts/install.sh --renderer-only
+  ```
+
+  The build needs CMake ≥ 3.24, Ninja, a C++20 compiler, the development packages for
+  EGL/GBM/epoxy/PipeWire (and projectM, if wanted), and `git` with network access: the first
+  configure fetches Catch2 and stb. CMake tells you what is missing. Build details are in
+  the [repository README](https://github.com/gammons/noctalia-screensaver#readme).
+- **`libprojectm (optional)`**: libprojectM 4 for MilkDrop presets. On Arch:
+  `pacman -S libprojectm` (4.1.x in `extra`; the `projectm` package is the old 3.x app and
+  does not work). Without it, `noctalia-saverd` builds shaders-only.
+- A Noctalia release that supports plugin API 52.
+- A GPU with Mesa EGL and OpenGL 3.3 (tested on AMD).
+- PipeWire for system audio (without it the visuals use a synthetic audio signal).
+
+## Usage
+
+### Install
+
+Install the plugin from the Noctalia plugin store (or enable it from a plugin source), build
+the renderer once as described under [Requirements](#requirements), then enable it:
+
+```sh
+noctalia msg plugins enable gammons/screensaver
+```
+
+To work from a checkout instead, `scripts/install.sh` (without `--renderer-only`) builds the
+renderer and also links the plugin into Noctalia:
 
 ```sh
 git clone https://github.com/gammons/noctalia-screensaver.git && cd noctalia-screensaver
@@ -53,7 +73,9 @@ If you install the plugin from a Noctalia plugin source instead
 run `scripts/install.sh --renderer-only`: it builds and installs only `noctalia-saverd` and
 skips the symlink, which would otherwise shadow the source's copy (Noctalia's local data dir
 outranks every source). If you already ran the plain script, remove that link first:
-`rm ~/.local/share/noctalia/plugins/screensaver`.
+`rm ~/.local/share/noctalia/plugins/screensaver`. (The plain script also removes the link
+left by the old plugin id, `~/.local/share/noctalia/plugins/noctalia-screensaver`, when it
+points into the checkout.)
 
 The bundled shader directory is baked into the binary at configure time from the install
 prefix. If you build by hand, configure with the prefix you install to, or the renderer
@@ -72,7 +94,7 @@ that process name.
 service relaunches it). Noctalia hot-reloads edited `.luau` files; manifest changes are
 picked up on the next config reload.
 
-## MilkDrop presets
+### MilkDrop presets
 
 MilkDrop presets are **not bundled**. They are user-supplied, and the look of the screensaver
 depends on what you install. The recommended pack is
@@ -91,7 +113,7 @@ prints the number of `.milk` files. Any folder of `.milk` files works: point the
 Without presets, or without libprojectM, MilkDrop is skipped, the bundled shaders play
 instead (even with `mode = milkdrop`), and you get one notification explaining why.
 
-## Lock screen setup
+### Lock screen setup
 
 Noctalia's lock screen shows widgets from `[lockscreen_widgets]`. Add the canvas widget
 (for example in `~/.config/noctalia/screensaver.toml`) with one widget table per monitor:
@@ -145,7 +167,7 @@ widget_order = [
 The canvas must come **first** in `widget_order`; widgets are drawn in list order, and the
 login box has to be on top.
 
-## Idle timeline
+### Idle timeline
 
 Noctalia owns the idle timeline. Put this in your Noctalia config:
 
@@ -174,64 +196,7 @@ disabled, if screen-off would fire before the lock, if screen-off has no `locked
 if the screen-off's effective locked timeout (`locked_timeout`, or `timeout` when
 `locked_timeout` is 0) is not after the lock timeout, since the visuals would never be seen.
 
-## Settings
-
-Open them with `noctalia msg settings-open-plugin gammons/screensaver`. Changing a
-setting (or the theme colors) restarts the renderer.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `mode` | `mixed` | `milkdrop`, `shaders` or `mixed` (rotate both; shaders about a third of the time) |
-| `play` | `all` | `all`, or `favorites` to rotate only the items you marked (see [Favorites](#favorites-hidden-items-and-audition-mode)); hidden items never play |
-| `preset_dir` | `~/.local/share/noctalia-screensaver/presets` | Folder searched recursively for `.milk` presets |
-| `shader_dir` | `""` | Extra folder of `.glsl` shaders, added to the bundled ones |
-| `preset_duration` | `60` | Seconds per item (10–3600) |
-| `shuffle` | `true` | Random order (each item once per round) or alphabetical |
-| `render_resolution` | `1920x1080` | `1280x720`, `1920x1080` or `2560x1440`; scaled to the screen with `cover` fit |
-| `max_fps` | `60` | Frame-rate cap (15–240) |
-| `max_brightness` | `0.8` | Brightness cap, 0.2–1.0 (OLED-friendly) |
-| `audio` | `system` | `system` (real audio, synthetic when silent for ≥ 2 s), `synthetic`, or `off` |
-| `use_theme_colors` | `true` | Pass the Noctalia palette to shaders |
-| `saverd_path` | `noctalia-saverd` | Renderer command or path (advanced); must keep the binary name `noctalia-saverd` |
-
-Canvas widget settings: `width` (default 3840) and `height` (default 2160), see
-[Lock screen setup](#lock-screen-setup).
-
-Pixel frames are limited by Noctalia to 4096 px per side and 4,194,304 pixels in total,
-so native 4K cannot be streamed; that is why the render size tops out at 2560×1440.
-
-## Keybinds and IPC
-
-All commands go through `noctalia msg plugin gammons/screensaver:daemon all <event>`:
-
-| Event | Effect |
-|---|---|
-| `preview show` | Full-screen preview overlay on the focused output (audition visuals without locking) |
-| `preview hide` | Hide the preview (Esc also closes it; clicks do not) |
-| `next` | Skip to the next preset or shader (takes effect at the next lock or preview when nothing is connected) |
-| `prev` | Go back to the previously shown item (the last 20 are remembered; entries that are no longer in the pool, such as hidden items, or non-favorites with `play = favorites`, are skipped; does nothing at the start of the history) |
-| `favorite` | Toggle the current item as a favorite |
-| `hide` | Hide the current item: it never plays again and the next one starts |
-| `unhide-all` | Make every hidden item playable again |
-| `info` | Notify with the current item's name (also written to `<plugin data dir>/current`) |
-
-The plugin data dir is `~/.local/state/noctalia/plugins/data/gammons/screensaver`.
-`<plugin data dir>/current` holds two lines: the item's name and its library key.
-
-Example bindings for sway:
-
-```
-bindsym $mod+Shift+s exec noctalia msg plugin gammons/screensaver:daemon all preview show
-bindsym $mod+Shift+n exec noctalia msg plugin gammons/screensaver:daemon all next
-bindsym $mod+Shift+f exec noctalia msg plugin gammons/screensaver:daemon all favorite
-bindsym $mod+Shift+x exec noctalia msg plugin gammons/screensaver:daemon all hide
-```
-
-`favorite`, `hide` and `prev` act on the item that is currently showing, so they are most
-useful while the preview is open or a lock is active. With nothing connected, the saved lists
-still change and apply the next time something plays.
-
-## Bar widget & Control Center tile
+### Bar widget & Control Center tile
 
 Two optional clickable entries sit on top of the service. Both show the same state: the
 current item, and the renderer's health.
@@ -270,13 +235,13 @@ The preview overlay covers the Control Center, so once it is showing, close it w
 (the tile's click only toggles it on). To favorite or hide items, see
 [audition keys](#audition-keys).
 
-## Favorites, hidden items and audition mode
+### Favorites, hidden items and audition mode
 
 The preview doubles as an audition mode: watch the visuals, keep the ones you like and get rid
 of the ones you don't. Nothing here appears on the lock screen, which takes no input from the
 plugin.
 
-### Audition keys
+#### Audition keys
 
 Open the preview (bar button, Control Center tile, or
 `noctalia msg plugin gammons/screensaver:daemon all preview show`). A small heads-up
@@ -297,7 +262,7 @@ way out. A held key repeats at most about three times a second. The display show
 confirmation ("Favorited", "Hidden", …) and fades after 3 s without keys; any key brings it
 back. Each time the preview opens it needs a new click.
 
-### Play setting
+#### Play setting
 
 The `play` setting ([Settings](#settings)) is `all` or `favorites` ("Favorites only"). It
 applies to the lock screen and the preview alike:
@@ -313,13 +278,13 @@ the visuals are black, the bar widget and tile show the error state, and you get
 notification (once per such period; it ends when an item plays again, for example after
 `unhide-all`).
 
-### New item on every lock and preview
+#### New item on every lock and preview
 
 Every new lock, and every preview open, starts on a new item instead of resuming the old one
 (a lock or preview counts as new when the first frame request comes at least 10 seconds after
 the previous one). Within a session items still rotate every `preset_duration` seconds.
 
-### Undoing hide
+#### Undoing hide
 
 There is no browsing UI. Run
 
@@ -331,7 +296,7 @@ to make every hidden item playable again, or remove single entries from the `hid
 [`library.json`](#libraryjson) and reload the plugin afterwards. Favorites are toggled: press
 `F` on a favorite to remove it.
 
-### library.json
+#### library.json
 
 Favorites and hidden items live in
 `~/.local/state/noctalia/plugins/data/gammons/screensaver/library.json`, so they
@@ -373,7 +338,7 @@ overwrites hand edits made in between, so after editing reload the plugin
 
 The bar widget's tooltip ends with ♥ when the current item is a favorite.
 
-## Writing shaders
+### Writing shaders
 
 Drop `.glsl` files into a folder and set it as `shader_dir` (searched recursively). The item
 name is the file name without extension. A shader is a Shadertoy-style fragment shader that
@@ -415,7 +380,119 @@ noctalia-saverd --only my.glsl --size 1280x720 --dump-frames 30 --out /tmp/frame
 
 Items played with `--only` bypass favorites and hidden items.
 
-## Troubleshooting
+## Settings
+
+Open them with `noctalia msg settings-open-plugin gammons/screensaver`. Changing a setting
+(or the theme colors) restarts the renderer.
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `mode` | `select` | `mixed` | `milkdrop`, `shaders` or `mixed` (rotate both; shaders about a third of the time). |
+| `play` | `select` | `all` | `all`, or `favorites` to rotate only the items you marked (see [Favorites](#favorites-hidden-items-and-audition-mode)). Hidden items never play. |
+| `preset_dir` | `folder` | `~/.local/share/noctalia-screensaver/presets` | Folder searched recursively for `.milk` presets. |
+| `shader_dir` | `folder` | empty | Extra folder of `.glsl` shaders, added to the bundled ones. |
+| `preset_duration` | `int` | `60` | Seconds per item, 10–3600. |
+| `shuffle` | `bool` | `true` | Random order (each item once per round) or alphabetical. |
+| `render_resolution` | `select` | `1920x1080` | `1280x720`, `1920x1080` or `2560x1440`, scaled to the screen with `cover` fit. |
+| `max_fps` | `int` | `60` | Frame-rate cap, 15–240. |
+| `max_brightness` | `double` | `0.8` | Brightness cap, 0.2–1.0 (OLED-friendly). |
+| `audio` | `select` | `system` | `system` (real audio, synthetic when silent for 2 s or more), `synthetic`, or `off`. |
+| `use_theme_colors` | `bool` | `true` | Pass the Noctalia palette to shaders. |
+| `saverd_path` | `file` | `noctalia-saverd` | Renderer command or path (advanced). It must keep the binary name `noctalia-saverd`. |
+
+Canvas desktop widget settings (set per widget, see [Lock screen setup](#lock-screen-setup)):
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `width` | `int` | `3840` | Output logical width in pixels, 320–16384. |
+| `height` | `int` | `2160` | Output logical height in pixels, 240–16384. |
+
+Pixel frames are limited by Noctalia to 4096 px per side and 4,194,304 pixels in total,
+so native 4K cannot be streamed; that is why the render size tops out at 2560×1440.
+
+## IPC
+
+All commands go through the service entry:
+
+```sh
+noctalia msg plugin gammons/screensaver:daemon all <event>
+```
+
+| Event | Effect |
+| --- | --- |
+| `preview show` | Full-screen preview overlay on the focused output (audition visuals without locking). |
+| `preview hide` | Hide the preview (Esc also closes it; clicks do not). |
+| `next` | Skip to the next preset or shader (takes effect at the next lock or preview when nothing is connected). |
+| `prev` | Go back to the previously shown item (the last 20 are remembered; entries that are no longer in the pool, such as hidden items, or non-favorites with `play = favorites`, are skipped; does nothing at the start of the history). |
+| `favorite` | Toggle the current item as a favorite. |
+| `hide` | Hide the current item: it never plays again and the next one starts. |
+| `unhide-all` | Make every hidden item playable again. |
+| `info` | Notify with the current item's name (also written to `<plugin data dir>/current`). |
+
+The plugin data dir is `~/.local/state/noctalia/plugins/data/gammons/screensaver`.
+`<plugin data dir>/current` holds two lines: the item's name and its library key.
+
+Example bindings for sway:
+
+```
+bindsym $mod+Shift+s exec noctalia msg plugin gammons/screensaver:daemon all preview show
+bindsym $mod+Shift+n exec noctalia msg plugin gammons/screensaver:daemon all next
+bindsym $mod+Shift+f exec noctalia msg plugin gammons/screensaver:daemon all favorite
+bindsym $mod+Shift+x exec noctalia msg plugin gammons/screensaver:daemon all hide
+```
+
+`favorite`, `hide` and `prev` act on the item that is currently showing, so they are most
+useful while the preview is open or a lock is active. With nothing connected, the saved lists
+still change and apply the next time something plays.
+
+## Notes
+
+### How it works
+
+
+How it works: Noctalia's idle logic locks the session. The lock screen instantiates a
+canvas widget from this plugin, which connects to the Unix socket of `noctalia-saverd`, a
+small renderer that the plugin's service supervises. The renderer produces a frame only
+when Noctalia asks for one. When the screen turns off Noctalia stops requesting frames, so
+the renderer goes idle. When you unlock, the widget disappears, the connection closes and
+the renderer idles again. If the renderer is missing or crashes, you get the plain lock
+screen.
+
+The renderer never captures the screen. PipeWire capture (system audio) runs only while a
+client is connected and still requesting frames: it stops about 2 seconds after the last
+request (for example while the screen is off) and restarts with the next one.
+
+### Network, files and processes
+
+- **Network:** none. The plugin makes no network calls. (Building the renderer and
+  `scripts/fetch-presets.sh` use the network, but they are run by you, not by the plugin.)
+- **Processes spawned:** `noctalia-saverd` through `runStream` (the one long-running child,
+  restarted with backoff if it dies), and `pkill -USR1`, `-USR2` or `-HUP` aimed at that
+  renderer's own socket path to skip items or reload the library. Nothing else is executed.
+- **Files written by the plugin**, all in the plugin data dir
+  (`~/.local/state/noctalia/plugins/data/gammons/screensaver`): `library.json` (favorites and
+  hidden items, written atomically through `library.json.tmp`; an invalid file is first kept as
+  `library.json.bad-<time>`) and the one-time migration copy described below.
+- **Files written by the renderer** in the same directory: `saver.sock` and `saver.sock.lock`
+  (the stream socket and its lock) and `current` (the current item's name and key). It reads
+  your `.milk` presets and `.glsl` shaders, the bundled shaders in
+  `~/.local/share/noctalia-saverd/shaders`, and `library.json`.
+- **Privacy:** audio is captured through PipeWire only while a client is connected and still
+  requesting frames; it stops about 2 seconds after the last request. The renderer never
+  captures the screen.
+
+### Migrating from gammons/noctalia-screensaver
+
+Before 0.4.0 this plugin had the id `gammons/noctalia-screensaver`. On start, if there is no
+`library.json` in the new data dir and the old plugin's
+`~/.local/state/noctalia/plugins/data/gammons/noctalia-screensaver/library.json` exists, the
+service copies it over and logs `migrated library.json from gammons/noctalia-screensaver`. The
+old file is never deleted. Update the ids in your widget configs
+(`gammons/noctalia-screensaver:canvas` becomes `gammons/screensaver:canvas`, and so on) and
+disable the old plugin: `noctalia msg plugins disable gammons/noctalia-screensaver`.
+
+
+### Troubleshooting
 
 Logs: the plugin relays the renderer's `warn` and `fatal` status lines, `ready`, and any
 output it cannot parse to the Noctalia log. Per-item `item` and `itemkey` status lines (the
@@ -467,7 +544,7 @@ If you run `noctalia-saverd` by hand, it reacts to signals: `SIGUSR1` skips to t
 `SIGUSR2` goes back to the previous one, and `SIGHUP` re-reads the library given with
 `--library <path>` (`--play all|favorites` picks the rotation). The plugin sends these itself.
 
-## License
+### License
 
 MIT, see `LICENSE`. The bundled shaders in `saverd/shaders/` are original work, also MIT
 (each file carries an `SPDX-License-Identifier` header). MilkDrop presets you download have
