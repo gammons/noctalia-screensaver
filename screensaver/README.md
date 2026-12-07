@@ -38,7 +38,7 @@ supervises it and streams its frames into the lock screen.
 - **`libprojectm (optional)`**: libprojectM 4 for MilkDrop presets. On Arch:
   `pacman -S libprojectm` (4.1.x in `extra`; the `projectm` package is the old 3.x app and
   does not work). Without it, `noctalia-saverd` builds shaders-only.
-- A Noctalia release that supports plugin API 52.
+- Noctalia 5.5.0 or newer (plugin API 52).
 - A GPU with Mesa EGL and OpenGL 3.3 (tested on AMD).
 - PipeWire for system audio (without it the visuals use a synthetic audio signal).
 
@@ -449,8 +449,7 @@ still change and apply the next time something plays.
 
 ### How it works
 
-
-How it works: Noctalia's idle logic locks the session. The lock screen instantiates a
+Noctalia's idle logic locks the session. The lock screen instantiates a
 canvas widget from this plugin, which connects to the Unix socket of `noctalia-saverd`, a
 small renderer that the plugin's service supervises. The renderer produces a frame only
 when Noctalia asks for one. When the screen turns off Noctalia stops requesting frames, so
@@ -466,15 +465,25 @@ request (for example while the screen is off) and restarts with the next one.
 
 - **Network:** none. The plugin makes no network calls. (Building the renderer and
   `scripts/fetch-presets.sh` use the network, but they are run by you, not by the plugin.)
-- **Processes spawned:** `noctalia-saverd` through `runStream` (the one long-running child,
-  restarted with backoff if it dies), and `pkill -USR1`, `-USR2` or `-HUP` aimed at that
-  renderer's own socket path to skip items or reload the library. Nothing else is executed.
+- **Processes spawned:** `noctalia-saverd`, the one long-running child, launched through
+  `noctalia.runStream` as `/bin/sh -c 'exec noctalia-saverd …'` with shell-quoted arguments
+  built from your settings, and restarted with backoff if it dies. The command is the
+  `saverd_path` setting (default `noctalia-saverd`), so whatever you put there is what runs.
+  Signals go through `pkill -USR1`, `-USR2` or `-HUP`, matched on `noctalia-saverd` plus that
+  renderer's own socket path, to skip items or reload the library. Nothing else is executed.
+- **Processes inspected:** every 2 seconds the service calls `noctalia.processMatches` to
+  check that the renderer is still running (it looks for a command line containing
+  `noctalia-saverd` and the socket path), and once at start-up to detect a leftover instance.
+  It calls `noctalia.commandExists` to find the renderer binary (`saverd_path`, then
+  `~/.local/bin/noctalia-saverd`). Both are read-only.
 - **Files written by the plugin**, all in the plugin data dir
   (`~/.local/state/noctalia/plugins/data/gammons/screensaver`): `library.json` (favorites and
-  hidden items, written atomically through `library.json.tmp`; an invalid file is first kept as
-  `library.json.bad-<time>`) and the one-time migration copy described below.
+  hidden items, written atomically through the transient `library.json.tmp`; an invalid file is
+  first kept as `library.json.bad-<time>`) and the one-time migration copy described below
+  (also through `library.json.tmp`).
 - **Files written by the renderer** in the same directory: `saver.sock` and `saver.sock.lock`
-  (the stream socket and its lock) and `current` (the current item's name and key). It reads
+  (the stream socket and its lock) and `current` (the current item's name and key, updated
+  atomically through the transient `current.tmp`). It reads
   your `.milk` presets and `.glsl` shaders, the bundled shaders in
   `~/.local/share/noctalia-saverd/shaders`, and `library.json`.
 - **Privacy:** audio is captured through PipeWire only while a client is connected and still
@@ -487,10 +496,11 @@ Before 0.4.0 this plugin had the id `gammons/noctalia-screensaver`. On start, if
 `library.json` in the new data dir and the old plugin's
 `~/.local/state/noctalia/plugins/data/gammons/noctalia-screensaver/library.json` exists, the
 service copies it over and logs `migrated library.json from gammons/noctalia-screensaver`. The
-old file is never deleted. Update the ids in your widget configs
+old file is never deleted. Your favorites and hidden items come along, but **plugin settings
+are not migrated**: set them again under Settings → Plugins (the new id starts from the
+defaults). Update the ids in your widget configs
 (`gammons/noctalia-screensaver:canvas` becomes `gammons/screensaver:canvas`, and so on) and
 disable the old plugin: `noctalia msg plugins disable gammons/noctalia-screensaver`.
-
 
 ### Troubleshooting
 

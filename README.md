@@ -78,7 +78,8 @@ noctalia msg plugins enable gammons/screensaver
 
 **Upgrading from 0.3:** the plugin id changed from `gammons/noctalia-screensaver` to
 `gammons/screensaver`. `scripts/install.sh` replaces the old plugin link, and the plugin copies
-your favorites and hidden items over on first start. Replace the old id with the new one in
+your favorites and hidden items over on first start. Plugin settings are **not** migrated:
+set them again in Settings → Plugins. Replace the old id with the new one in
 your widget configs (`type = "gammons/screensaver:canvas"`, and so on) and disable the old
 plugin id (`noctalia msg plugins disable gammons/noctalia-screensaver`).
 
