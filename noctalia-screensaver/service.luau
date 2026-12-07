@@ -37,7 +37,7 @@ local startingUntil = 0
 local restartAt = nil
 local crashes = {}
 local warned = {}
-local emptyReported = false -- "item-failed all" seen since the last launch
+local emptyReported = false -- "item-failed all" seen since the last item line or launch
 
 local function nowMs()
   return noctalia.nowMs()
@@ -80,6 +80,15 @@ local function publishItem()
     key = currentKey or "",
     favorite = currentKey ~= nil and library.isFavorite(lib, currentKey),
   })
+end
+
+-- Nothing is playing (every item failed): publish an empty item so the HUD and
+-- widget stop showing the last one and favorite/hide have nothing to act on.
+local function clearItem()
+  currentKind = nil
+  currentName = nil
+  currentKey = nil
+  noctalia.state.set("saver.item", { kind = "", name = "", key = "", favorite = false })
 end
 
 local function flash(key)
@@ -147,6 +156,7 @@ local function onLine(line)
       warnOnce(status.code, "notify.pipewire_unavailable")
     elseif status.code == "item-failed" and status.rest == "all" then
       -- Every item failed: saverd keeps running but shows black, so surface it.
+      clearItem()
       if not fatal and not gaveUp and not emptyReported then
         emptyReported = true
         setHealth("empty", "health.empty")
@@ -242,6 +252,9 @@ local function currentItem()
   local item = noctalia.state.get("saver.item")
   if type(item) == "table" and type(item.name) == "string" and item.name ~= "" then
     return item.name
+  end
+  if type(item) == "table" then
+    return nil -- cleared: nothing is playing, and the file still names the last item
   end
   -- The file holds the name on its first line and the library key on the second.
   local raw = noctalia.readFile(noctalia.pluginDataDir() .. "/current")
@@ -340,6 +353,12 @@ local function unhideAll()
   library.unhideAll(lib)
   if commitLibrary() then
     noctalia.notify(TITLE, noctalia.trp("notify.unhidden", hidden))
+    -- Everything was hidden, so health is "empty"; saverd announces the next item
+    -- once it renders again, but until then the widget and tile should not stay red.
+    if health == "empty" then
+      emptyReported = false
+      setHealth("starting", "health.starting")
+    end
   end
 end
 

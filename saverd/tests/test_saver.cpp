@@ -505,6 +505,64 @@ TEST_CASE("saver pool change removing current switches item", "[saver]") {
   CHECK(meanLuma(saver.renderFrame(4.2, audio)) > 0.005);
 }
 
+TEST_CASE("saver previous does not cancel a pending hide-switch", "[saver]") {
+  std::string err;
+  auto gpu = GpuContext::create(kW, kH, err);
+  REQUIRE_GPU(gpu, err);
+
+  StatusCapture status;
+  Options o = testOptions({});
+  Rotation rotation({shaderItem(bundled("aurora.glsl")), shaderItem(bundled("plasma.glsl"))}, false, 1);
+  const AudioFrame audio;
+  Saver saver(o, *gpu, rotation, makeShaders(o), nullptr);
+
+  saver.renderFrame(0.0, audio);
+  REQUIRE(saver.currentItem() != nullptr);
+  CHECK(saver.currentItem()->name() == "aurora");
+
+  // Hide the current item, then press previous with an empty history.
+  const bool removed = rotation.setItems({shaderItem(bundled("plasma.glsl"))});
+  REQUIRE(removed);
+  saver.poolChanged(removed);
+  saver.previous();
+  saver.renderFrame(1.0, audio); // fading out
+  saver.renderFrame(2.0, audio);
+  REQUIRE(saver.currentItem() != nullptr);
+  CHECK(saver.currentItem()->name() == "plasma");
+  saver.renderFrame(4.0, audio);
+  CHECK(saver.currentItem()->name() == "plasma");
+}
+
+TEST_CASE("saver new session after previous picks a fresh item", "[saver]") {
+  std::string err;
+  auto gpu = GpuContext::create(kW, kH, err);
+  REQUIRE_GPU(gpu, err);
+
+  StatusCapture status;
+  Options o = testOptions({});
+  Rotation rotation({shaderItem(bundled("aurora.glsl")), shaderItem(bundled("flow-field.glsl")),
+                     shaderItem(bundled("plasma.glsl"))},
+                    false, 1);
+  const AudioFrame audio;
+  Saver saver(o, *gpu, rotation, makeShaders(o), nullptr);
+
+  saver.renderFrame(0.0, audio);
+  saver.next();
+  saver.renderFrame(0.1, audio);
+  saver.renderFrame(1.0, audio);
+  CHECK(saver.currentItem()->name() == "flow-field");
+  saver.renderFrame(2.0, audio);
+  saver.previous();
+  saver.renderFrame(2.1, audio);
+  saver.renderFrame(3.0, audio);
+  CHECK(saver.currentItem()->name() == "aurora"); // flow-field now sits on the forward stack
+
+  saver.renderFrame(3.5, audio);
+  saver.beginNewSession(4.0);
+  REQUIRE(saver.currentItem() != nullptr);
+  CHECK(saver.currentItem()->name() == "plasma");
+}
+
 TEST_CASE("saver pool change to empty goes black and warns once", "[saver]") {
   std::string err;
   auto gpu = GpuContext::create(kW, kH, err);

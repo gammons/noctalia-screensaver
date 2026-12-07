@@ -19,7 +19,7 @@ local function render()
     return
   end
   barWidget.setGlyphColor("on_surface")
-  if type(item) == "table" and item.name ~= "" then
+  if type(item) == "table" and type(item.name) == "string" and item.name ~= "" then
     local tooltip = noctalia.tr("widget.tooltip_item", { kind = item.kind, name = item.name })
     if item.favorite then
       tooltip = tooltip .. " ♥"

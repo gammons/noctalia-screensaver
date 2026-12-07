@@ -215,6 +215,13 @@ const Item& Rotation::advance() {
   return *cur_;
 }
 
+const Item& Rotation::advanceFresh() {
+  if (empty()) throw std::logic_error("Rotation::advanceFresh on empty rotation");
+  pushHistory();
+  drawNew();
+  return *cur_;
+}
+
 const Item* Rotation::markFailedAndAdvance() {
   if (!cur_) return nullptr;
   Pool& p = poolFor(cur_->kind);

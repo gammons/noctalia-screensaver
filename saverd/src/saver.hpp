@@ -34,10 +34,12 @@ public:
   // on when the fade is over.
   void next();
   // Like next(), towards the item shown before (Rotation::previous()). Does
-  // nothing when there is no earlier item.
+  // nothing when there is no earlier item, and never replaces the switch away from
+  // a hidden item (the pending pool-change request).
   void previous();
-  // The first frame after a long gap: switches to the next item at once (no
-  // fade-out), fades it in from black from `tSeconds`, and restarts the item clock.
+  // The first frame after a long gap: switches at once (no fade-out) to a freshly
+  // drawn item, never one replayed from the forward stack; fades it in from black
+  // from `tSeconds` and restarts the item clock.
   // A fade in progress is cancelled. Does nothing when there is nothing to show.
   void beginNewSession(double tSeconds);
   // Call after Rotation::setItems(); `currentRemoved` is its return value. An

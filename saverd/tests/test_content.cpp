@@ -582,6 +582,32 @@ TEST_CASE("a newly drawn item clears the forward stack", "[content]") {
   CHECK(r.advance().name() == "m104");
 }
 
+TEST_CASE("advanceFresh ignores the forward stack", "[content]") {
+  SECTION("ordered") {
+    Rotation r(makeItems(Item::Kind::Milkdrop, "m", 5), false, 1);
+    r.advance();
+    r.advance();
+    REQUIRE(r.previous() != nullptr);
+    REQUIRE(r.current().name() == "m101");
+    CHECK(r.advanceFresh().name() == "m103"); // not m102, which previous() left
+    REQUIRE(r.previous() != nullptr);
+    CHECK(r.current().name() == "m101");      // history was pushed
+    CHECK(r.advance().name() == "m103");      // the forward stack was cleared
+  }
+  SECTION("shuffled") {
+    for (uint32_t seed = 1; seed <= 20; ++seed) {
+      Rotation r(makeItems(Item::Kind::Milkdrop, "m", 6), true, seed);
+      r.advance();
+      const std::string left = r.advance().name();
+      REQUIRE(r.previous() != nullptr);
+      const std::string fresh = r.advanceFresh().name();
+      REQUIRE(fresh != left);
+      REQUIRE(r.previous() != nullptr);
+      REQUIRE(r.advance().name() == fresh);
+    }
+  }
+}
+
 TEST_CASE("forward navigation returns to the exact item in shuffle mode", "[content]") {
   for (uint32_t seed = 1; seed <= 20; ++seed) {
     Rotation r(makeItems(Item::Kind::Milkdrop, "m", 6), true, seed);

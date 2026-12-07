@@ -31,7 +31,7 @@ public:
   Rotation(std::vector<Item> items, bool shuffle, uint32_t seed);
 
   bool empty() const;
-  // Both throw std::logic_error when empty().
+  // current(), advance() and advanceFresh() throw std::logic_error when empty().
   const Item& current() const;
   const Item& advance();
   // Drops the current item for the rest of the run; returns the next item,
@@ -51,6 +51,9 @@ public:
   // item are skipped. previous() returns nullptr, leaving the current item
   // unchanged, when no entry qualifies.
   const Item* previous();
+  // Like advance(), but ignores the forward stack: always draws a new item (used
+  // when a new session starts, so it never replays what previous() stepped over).
+  const Item& advanceFresh();
 
 private:
   struct Pool {

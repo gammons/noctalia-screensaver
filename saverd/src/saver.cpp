@@ -111,7 +111,11 @@ void Saver::next() {
   if (pending_ != Pending::Adopt) pending_ = Pending::Next;
 }
 
-void Saver::previous() { pending_ = Pending::Previous; }
+// An Adopt (the current item was hidden) must not be dropped: previous() could
+// find nothing to go back to and leave the hidden item playing.
+void Saver::previous() {
+  if (pending_ != Pending::Adopt) pending_ = Pending::Previous;
+}
 
 void Saver::beginNewSession(double tSeconds) {
   start();
@@ -120,7 +124,7 @@ void Saver::beginNewSession(double tSeconds) {
   // rotation: its current item is the next one to show.
   const bool advanced = phase_ == Phase::FadeOut || pending_ == Pending::Adopt;
   pending_ = Pending::None;
-  if (!advanced) rotation_.advance();
+  if (!advanced) rotation_.advanceFresh();
   loadCurrent(tSeconds, true);
 }
 

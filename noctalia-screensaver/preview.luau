@@ -77,6 +77,8 @@ function render()
     title = item.name
     kind = noctalia.tr("hud.kind." .. tostring(item.kind))
     favorite = item.favorite == true
+  elseif type(item) == "table" then
+    title = noctalia.tr("flash.no_item") -- cleared by the service: nothing is playing
   end
 
   local bottom
